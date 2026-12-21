@@ -20,7 +20,7 @@ For a production-backed session, copy `.env.example` to `.env` and enter a Supab
 3. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` to the Vercel project Environment Variables for Preview and Production.
 4. Import this repository into Vercel. The existing `vercel.json` uses `npm run build` and publishes `dist`.
 
-The browser uses Supabase Auth for password sign-in, session restore, sign-out, and password reset. The Admin panel is shown only when the signed-in user's `profiles.role` is `admin`; the database RLS policy remains the security boundary.
+The browser uses Supabase Auth for password sign-in, session restore, sign-out, and password reset. Bookings and equipment are loaded from Supabase and are no longer seeded or persisted in browser-local demo state. The Admin panel is shown only when the signed-in user's `profiles.role` is `admin`; the database RLS policy remains the security boundary. Booking and equipment deletion uses the guarded `delete_booking` and `delete_equipment` database functions.
 
 ## Quality checks
 
