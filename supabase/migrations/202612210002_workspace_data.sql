@@ -24,6 +24,12 @@ create table if not exists public.bookings (
 alter table public.equipment enable row level security;
 alter table public.bookings enable row level security;
 
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.equipment to authenticated;
+grant select, insert, update, delete on public.bookings to authenticated;
+grant execute on function public.delete_booking(uuid) to authenticated;
+grant execute on function public.delete_equipment(uuid) to authenticated;
+
 drop policy if exists "Users can read equipment" on public.equipment;
 create policy "Users can read equipment" on public.equipment for select using (owner_id = auth.uid() or public.is_admin());
 drop policy if exists "Users can create equipment" on public.equipment;
