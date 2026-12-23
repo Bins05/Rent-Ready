@@ -42,6 +42,7 @@ Deno.serve(async (req) => {
       email: username + '@staff.rave.invalid',
       password,
       email_confirm: true,
+      app_metadata: { mrp_staff: true },
       user_metadata: { full_name: name }
     });
     if (error)

@@ -118,9 +118,25 @@
           <h1 id="page-title">Dashboard</h1>
         </div>
         <div class="topbar-actions">
-          <label class="sr-only" for="workspace-switcher">Current business</label>
-          <select id="workspace-switcher" class="workspace-switcher" hidden></select>
-          <span class="today" id="today-label"></span>
+          <span class="today" id="today-label"></span
+          ><button
+            class="btn btn-secondary"
+            id="refresh"
+            aria-label="Refresh team records"
+            title="Refresh team records"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7" />
+            </svg>
+          </button>
         </div>
       </header>
       <main id="main-content" tabindex="-1"></main>

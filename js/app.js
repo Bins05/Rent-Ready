@@ -1,3 +1,4 @@
+import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
 
 let linkLogin = /[&#]type=(signup|magiclink|invite|recovery)(?:&|$)/.test(window.location.hash);
@@ -43,6 +44,7 @@ const formatLongDate = (value) =>
     : 'No date';
 const normalizeBooking = (booking) => ({
   id: booking.id,
+  ownerId: booking.owner_id,
   name: booking.event_name,
   remarks: booking.remarks || '',
   facility: booking.facility || '',
@@ -56,6 +58,7 @@ const normalizeBooking = (booking) => ({
 });
 const normalizeEquipment = (item) => ({
   id: item.id,
+  ownerId: item.owner_id,
   name: item.name,
   stock: item.stock
 });
@@ -68,6 +71,7 @@ const normalizeEmployee = (employee) => ({
 });
 const normalizeCustomer = (customer) => ({
   id: customer.id,
+  ownerId: customer.owner_id,
   name: customer.full_name,
   email: customer.email || '',
   phone: customer.phone || ''
@@ -79,12 +83,12 @@ function statusClass(status) {
 function bookingRows(items) {
   return items
     .map(
-      (booking) => `<div class="booking-row">
+      (booking) => `<button class="booking-row" data-view="calendar" data-jump="${booking.rawDate}">
     <div><p class="booking-name">${escapeHtml(booking.name)}</p><p class="booking-sub">${escapeHtml(booking.customer)} · ${escapeHtml(booking.facility || 'Unspecified')}</p></div>
     <div class="booking-sub">${escapeHtml(booking.date)}</div>
     <span class="status ${statusClass(booking.status)}">${booking.status}</span>
     <div class="amount">${peso(booking.total)}<small>total</small></div>
-  </div>`
+  </button>`
     )
     .join('');
 }
@@ -93,7 +97,7 @@ function metric(title, value, note, view) {
   return `<button class="stat-card" data-view="${view}"><span class="stat-top">${title} <span aria-hidden="true">↗</span></span><strong class="stat-value">${value}</strong><span class="stat-note">${note}</span></button>`;
 }
 function dashboard() {
-  const today = new Date().toLocaleDateString('sv-SE');
+  const today = parkToday();
   const upcoming = state.bookings.filter(
     (b) => b.rawDate >= today && ['Pending', 'Confirmed'].includes(b.status)
   );
@@ -139,6 +143,10 @@ function facilityOptions(selected) {
 function facilityField(selected) {
   return `<label class="field">Facility<select name="facility" required><option value="">Select a facility</option>${facilityOptions(selected)}</select></label>`;
 }
+function deleteButton(type, row) {
+  if (state.role !== 'admin' && row.ownerId !== state.user.id) return '';
+  return `<button class="btn btn-danger btn-ghost" data-delete-${type}="${row.id}">Delete</button>`;
+}
 function equipmentList() {
   const missing = basics.filter(
     (name) =>
@@ -148,16 +156,17 @@ function equipmentList() {
       )
   );
   const rows = [...state.equipment, ...missing.map((name) => ({ name }))];
-  return `<section class="panel inventory"><div class="panel-head"><h2>Equipment list</h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
+  return `<section class="panel inventory"><div class="panel-head"><h2>Equipment <small>(${state.equipment.length})</small></h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
+ <div class="inventory-tools"><input class="search" type="search" aria-label="Search equipment" placeholder="Search equipment…" id="item-search"><label><input id="low-only" type="checkbox">Low stock (2 or fewer)</label></div><p class="empty" id="no-items" hidden>No matching items.</p>
  <ul>${rows
    .map(
      (item) =>
-       `<li><strong>${escapeHtml(item.name)}</strong>${
+       `<li data-stock="${item.stock ?? ''}"><strong>${escapeHtml(item.name)}</strong>${
          item.id
            ? `
  <span>${item.stock} ${item.stock === 1 ? 'unit' : 'units'}</span>
  <button class="btn btn-ghost" data-edit-item="${item.id}" aria-label="Edit ${escapeHtml(item.name)}">Edit</button>
- <button class="btn btn-danger btn-ghost" data-delete-equipment="${item.id}" aria-label="Delete ${escapeHtml(item.name)}">Delete</button>`
+ ${deleteButton('equipment', item)}`
            : `<button class="btn btn-secondary" data-basic="${item.name}">Set quantity</button>`
        }</li>`
    )
@@ -196,10 +205,10 @@ function listView(type) {
  <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small>${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}</td><td>${peso(i.total)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
- <td><button class="btn btn-ghost" data-details="${i.id}">Edit</button> <button class="btn btn-danger btn-ghost" data-delete-booking="${i.id}">Delete</button></td></tr>`
+ <td><button class="btn btn-ghost" data-details="${i.id}">Edit</button> ${deleteButton('booking', i)}</td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Change status in the list or select Edit to update remarks.</p></div>
+  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">${state.bookings.length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
  <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
  <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events, customers or remarks…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
@@ -211,18 +220,76 @@ function customerView() {
   const rows = state.customers
     .map(
       (customer) =>
-        `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customerId === customer.id).length} bookings</td><td><button class="btn btn-danger btn-ghost" data-delete-customer="${customer.id}">Delete</button></td></tr>`
+        `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customerId === customer.id).length} bookings</td><td>${deleteButton('customer', customer)}</td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><p class="eyebrow">Maybunga Rainforest Park</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
+  return `<div class="page-intro"><div><h2>Customer directory</h2><p class="muted">${state.customers.length} contacts shared with the park team</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
 }
 
+let selectedDay = parkToday();
+let calendarFacility = '';
 function calendarView() {
-  const events = [...state.bookings].sort((a, b) => a.rawDate.localeCompare(b.rawDate));
-  const monthLabel = 'All rental dates';
-  return `<div class="page-intro"><div><p class="eyebrow">Maybunga Rainforest Park</p><h2>Calendar</h2><p class="muted">Your rental schedule from cloud bookings.</p></div></div><section class="panel calendar-panel"><div class="calendar-toolbar"><div><p class="eyebrow">Schedule</p><h3>${monthLabel}</h3></div><span class="calendar-count">${events.length} ${events.length === 1 ? 'booking' : 'bookings'}</span></div>${events.length ? `<div class="agenda-list">${events.map((event) => `<article class="agenda-item"><div class="agenda-date"><strong>${escapeHtml(event.date)}</strong><small>${escapeHtml(formatLongDate(event.rawDate))}</small></div><div><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.customer)} · ${escapeHtml(event.facility || 'Unspecified')} · ${peso(event.total)}</small></div><span class="status ${statusClass(event.status)}">${event.status}</span></article>`).join('')}</div>` : '<div class="empty"><span class="empty-icon">□</span><strong>Your calendar is clear</strong><span>New bookings will appear here automatically.</span></div>'}</section>`;
+  const { prefix, label, cells } = monthDays(selectedDay);
+  const today = parkToday();
+  const events = state.bookings.filter(
+    (b) => b.rawDate.startsWith(prefix) && (!calendarFacility || b.facility === calendarFacility)
+  );
+  const selected = events.filter((b) => b.rawDate === selectedDay);
+  const days = cells
+    .map((date) => {
+      if (!date) return '<span class="blank-day" aria-hidden="true"></span>';
+      const rows = events.filter((b) => b.rawDate === date);
+      return `<button class="day" data-day="${date}" aria-label="${formatLongDate(date)}, ${rows.length} bookings" aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
+ <span class="day-num">${Number(date.slice(-2))}</span>
+ ${rows
+   .slice(0, 2)
+   .map(
+     (b) =>
+       `<span class="day-event ${statusClass(b.status)}"><i></i><span>${escapeHtml(b.facility || b.name)}</span></span>`
+   )
+   .join('')}
+ ${rows.length > 2 ? `<small>+${rows.length - 2}</small>` : ''}</button>`;
+    })
+    .join('');
+  return `<div class="month-tools"><div><h2 aria-live="polite">${label}</h2><span>${events.length} booking${events.length === 1 ? '' : 's'} this month</span></div>
+ <select id="cal-filter" class="btn btn-secondary" aria-label="Calendar facility"><option value="">All facilities</option>${facilityOptions(calendarFacility)}</select>
+ <div class="month-buttons"><button class="btn btn-secondary" aria-label="Previous month" data-step="-1">‹</button><button class="btn btn-secondary" data-step="0">Today</button><button class="btn btn-secondary" aria-label="Next month" data-step="1">›</button></div></div>
+ <div class="schedule"><section class="panel" aria-label="${label}"><div class="month-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
+ <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div></section>
+ <section class="panel day-list" aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
+ ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${escapeHtml(b.name)}</h4><p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}<div><strong>${peso(b.total)}</strong><button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
+ <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
 }
-
+function bindCalendar() {
+  $('#cal-filter').onchange = (e) => {
+    calendarFacility = e.target.value;
+    render();
+    $('#cal-filter').focus();
+  };
+  document.querySelectorAll('[data-day], [data-step]').forEach(
+    (button) =>
+      (button.onclick = () => {
+        const { day, step } = button.dataset;
+        selectedDay =
+          day || (Number(step) ? monthDays(selectedDay, Number(step)).prefix + '-01' : parkToday());
+        render();
+        $(day ? `[data-day="${day}"]` : `[data-step="${step}"]`).focus({ preventScroll: true });
+        if (day && window.innerWidth < 1100) {
+          const list = $('.day-list');
+          const first = list.querySelector('article') || list;
+          const bottom = first.getBoundingClientRect().bottom;
+          if (bottom > window.innerHeight)
+            window.scrollBy(
+              0,
+              Math.min(
+                bottom - window.innerHeight + 12,
+                Math.max(0, list.getBoundingClientRect().top - 110)
+              )
+            );
+        }
+      })
+  );
+}
 function render() {
   if (state.view === 'admin' && state.role !== 'admin') state.view = 'dashboard';
   const titles = {
@@ -248,6 +315,7 @@ function render() {
               ? adminPanel()
               : settings();
   if (state.view === 'settings') bindSettings();
+  if (state.view === 'calendar') bindCalendar();
   if (state.failed.length)
     $('#main-content').insertAdjacentHTML(
       'afterbegin',
@@ -270,12 +338,34 @@ function render() {
     (item) =>
       (item.onclick = (event) => {
         event.preventDefault();
+        if (item.dataset.jump) {
+          selectedDay = item.dataset.jump;
+          calendarFacility = '';
+        }
         state.view = item.dataset.view;
         render();
         closeMenu();
         document.documentElement.scrollTop = 0;
       })
   );
+  const itemSearch = $('#item-search');
+  if (itemSearch) {
+    const applyItems = () => {
+      let count = 0;
+      document.querySelectorAll('.inventory li').forEach((row) => {
+        row.hidden =
+          !row
+            .querySelector('strong')
+            .textContent.toLowerCase()
+            .includes(itemSearch.value.trim().toLowerCase()) ||
+          ($('#low-only').checked && (!row.dataset.stock || Number(row.dataset.stock) > 2));
+        if (!row.hidden) count++;
+      });
+      $('#no-items').hidden = Boolean(count);
+    };
+    itemSearch.oninput = applyItems;
+    $('#low-only').onchange = applyItems;
+  }
   const search = $('#table-search');
   const filter = $('#status-filter');
   const venue = $('#facility-filter');
@@ -315,10 +405,13 @@ function adminPanel() {
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><p class="eyebrow">Workspace administration</p><h2>Admin panel</h2><p class="muted">Manage access and keep your rental team aligned.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deleting a directory entry leaves its sign-in account active.</p>`;
+  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Removing an employee ends access to shared records. Their sign-in account remains active.</p>`;
 }
 
-async function loadCloudData() {
+let revision = 0;
+async function loadCloudData(background = false) {
+  const ticket = ++revision;
+  const user = state.user;
   if (!supabase || !state.user) return;
   const [bookingsResult, equipmentResult, customersResult] = await Promise.all([
     supabase.from('bookings').select('*').order('rental_date', { ascending: true }),
@@ -329,6 +422,17 @@ async function loadCloudData() {
     state.role === 'admin'
       ? await supabase.from('employees').select('*').order('full_name', { ascending: true })
       : { data: [], error: null };
+  if (ticket !== revision || user !== state.user || (background && $('#app-dialog').open))
+    return false;
+  const snapshot = () =>
+    JSON.stringify([
+      state.bookings,
+      state.equipment,
+      state.customers,
+      state.employees,
+      state.failed
+    ]);
+  const previous = background ? snapshot() : null;
   state.failed = Object.entries({
     bookings: bookingsResult,
     equipment: equipmentResult,
@@ -337,25 +441,83 @@ async function loadCloudData() {
   })
     .filter(([, result]) => result.error)
     .map(([table]) => table);
-  state.bookings = (bookingsResult.data || []).map(normalizeBooking);
-  state.equipment = (equipmentResult.data || []).map(normalizeEquipment);
-  state.customers = (customersResult.data || []).map(normalizeCustomer);
+  if (!background || !bookingsResult.error)
+    state.bookings = (bookingsResult.data || []).map(normalizeBooking);
+  if (!background || !equipmentResult.error)
+    state.equipment = (equipmentResult.data || []).map(normalizeEquipment);
+  if (!background || !customersResult.error)
+    state.customers = (customersResult.data || []).map(normalizeCustomer);
   state.employees = (employeesResult.data || []).map(normalizeEmployee);
+  return !background || previous !== snapshot();
 }
 
+function syncNavigation() {
+  $('#account-role').textContent = state.role === 'admin' ? 'Administrator' : 'Employee';
+  if (state.role === 'admin') $('[data-view="settings"]').before(adminNav);
+  else adminNav.remove();
+}
+let refreshing = false;
+async function refreshTeam(manual = false) {
+  if (refreshing || !state.authenticated || document.hidden || $('#app-dialog').open) return;
+  refreshing = true;
+  const button = $('#refresh');
+  button.disabled = true;
+  try {
+    const user = state.user;
+    const profile = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
+    if (user !== state.user || $('#app-dialog').open) return;
+    const role = profile.data?.role === 'admin' ? 'admin' : 'employee';
+    const roleChanged = !profile.error && role !== state.role;
+    if (roleChanged) {
+      state.role = role;
+      state.employees = [];
+      syncNavigation();
+      render();
+    }
+    const changed = await loadCloudData(true);
+    if (!state.authenticated) return;
+    if (changed) {
+      const lowOnly = $('#low-only')?.checked;
+      const focused = document.activeElement.id;
+      const filters = ['#item-search', '#table-search', '#facility-filter', '#status-filter'].map(
+        (id) => [id, $(id)?.value]
+      );
+      render();
+      for (const [id, value] of filters) if (value !== undefined && $(id)) $(id).value = value;
+      $('#table-search')?.oninput();
+      if ($('#low-only')) {
+        $('#low-only').checked = lowOnly;
+        $('#item-search').oninput();
+      }
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    }
+    if (manual)
+      showToast(
+        profile.error || state.failed.length
+          ? 'Some records could not load'
+          : 'Team records refreshed'
+      );
+  } finally {
+    button.disabled = false;
+    refreshing = false;
+  }
+}
+$('#refresh').onclick = () => refreshTeam(true);
+setInterval(() => refreshTeam(), 30000);
+document.addEventListener('visibilitychange', () => refreshTeam());
 async function showApp() {
   state.view = linkLogin ? 'settings' : 'dashboard';
   applyTheme(state.user.user_metadata?.dark_mode === true);
-  $('#account-role').textContent = state.role === 'admin' ? 'Administrator' : 'Employee';
+  syncNavigation();
   $('#main-content').textContent = 'Loading…';
   $('#auth-screen').hidden = true;
-  if (state.role === 'admin') $('[data-view="settings"]').before(adminNav);
-  else adminNav.remove();
   $('#sidebar').hidden = false;
   $('.app-shell').hidden = false;
   $('#sign-out').hidden = false;
   $('#workspace-user').textContent = accountLabel(state.user?.email) || 'Maybunga Rainforest Park';
   await loadCloudData();
+  if (!state.user) return;
+  state.authenticated = true;
   render();
 }
 function showAuth() {
@@ -366,11 +528,18 @@ function showAuth() {
   adminNav.remove();
   state.role = 'employee';
   state.employees = [];
+  state.bookings = [];
+  state.customers = [];
+  state.equipment = [];
+  calendarFacility = '';
+  selectedDay = parkToday();
   state.user = null;
   state.view = 'dashboard';
   $('#login-form').reset();
   $('#login-password').type = 'password';
   state.authenticated = false;
+  $('#app-dialog').replaceChildren();
+  $('#app-dialog').onclose = null;
   $('#auth-screen').hidden = false;
   $('#sidebar').hidden = true;
   $('.app-shell').hidden = true;
@@ -496,7 +665,7 @@ function openEquipment(item, preset = '') {
       };
       const table = supabase.from('equipment');
       const query = item
-        ? table.update(values).eq('id', item.id)
+        ? table.update(values).eq('id', item.id).eq('stock', item.stock).eq('name', item.name)
         : table.insert({ ...values, owner_id: state.user.id });
       const { error } = await query.select('id').single();
       if (error) throw error;
@@ -536,8 +705,8 @@ function settings() {
   return `<section class="panel preferences"><div class="panel-head"><h2>My account</h2></div>
  <div class="setting"><div><strong>Display name</strong><small>${escapeHtml(state.user.user_metadata?.full_name || 'Set your name')}</small></div><button class="btn btn-secondary" id="rename">Edit name</button></div>
  <div class="setting"><div><strong>${escapeHtml(accountLabel(state.user.email))}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
- <div class="setting"><div><strong>Password</strong><small>Set your first password or update it here.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
- <label class="setting switch"><div><strong>Dark mode</strong><small>Use a darker theme for Maybunga Rainforest Park.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
+ <div class="setting"><div><strong>Password</strong><small>Keep your sign-in details private.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
+ <label class="setting switch"><div><strong>Dark mode</strong><small>Use a dark background on this account.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
 }
 function applyTheme(dark) {
   document.documentElement.classList.toggle('dark', dark);
@@ -606,6 +775,7 @@ function closeMenu() {
 }
 
 $('#today-label').textContent = new Date().toLocaleDateString('en-PH', {
+  timeZone: 'Asia/Manila',
   month: 'short',
   day: 'numeric',
   year: 'numeric'
@@ -713,7 +883,11 @@ document.addEventListener('click', async (event) => {
       showToast('You cannot delete your own Admin account here');
       return;
     }
-    if (!window.confirm('Delete this employee record? This does not delete their Auth account.'))
+    if (
+      !window.confirm(
+        'Remove this employee from the park workspace? Their login will remain active.'
+      )
+    )
       return;
     const { error } = await supabase.rpc('delete_employee', {
       p_employee_id: deleteEmployee.dataset.deleteEmployee
@@ -767,7 +941,6 @@ $('#login-form').onsubmit = async (event) => {
   linkLogin = false;
   $('#login-password').value = '';
   await applyProfileRole(data.user);
-  state.authenticated = true;
   await showApp();
   showToast(`${state.role[0].toUpperCase()}${state.role.slice(1)} workspace loaded`);
 };
@@ -808,7 +981,6 @@ async function bootstrapAuth() {
     return;
   }
   await applyProfileRole(data.session.user);
-  state.authenticated = true;
   await showApp();
 }
 
