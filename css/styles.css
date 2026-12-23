@@ -513,16 +513,16 @@ main {
   font-weight: 700;
 }
 .status.confirmed {
-  background: var(--mint);
-  color: var(--brand-dark);
+  background: #daf7e5;
+  color: #126438;
 }
 .status.pending {
-  background: var(--gold-bg);
-  color: #946313;
+  background: #fff7c2;
+  color: #735500;
 }
 .status.completed {
-  background: #eef0f1;
-  color: #68726d;
+  background: #ffead6;
+  color: #a13d00;
 }
 .status.cancelled {
   background: #fff0ef;
@@ -1367,15 +1367,7 @@ tbody tr:last-child td {
   background: var(--surface);
   color: var(--ink);
 }
-.dark
-  :is(
-    .sidebar-foot,
-    th,
-    .status.completed,
-    .btn-secondary:hover,
-    .btn-ghost:hover,
-    .nav-item:hover
-  ) {
+.dark :is(.sidebar-foot, th, .btn-secondary:hover, .btn-ghost:hover, .nav-item:hover) {
   background: #1d2e49;
   color: var(--ink);
 }
@@ -1390,6 +1382,14 @@ tbody tr:last-child td {
 }
 .dark .btn-primary:hover {
   background: #1949bb;
+}
+.dark .status.confirmed {
+  background: #123e2a;
+  color: #89efb0;
+}
+.dark .status.completed {
+  background: #522b13;
+  color: #ffb677;
 }
 .dark .status.pending {
   background: #493819;
@@ -1689,16 +1689,16 @@ td,
   background: var(--mark);
 }
 .schedule .confirmed {
-  --mark: #327cf0;
+  --mark: #15944c;
 }
 .schedule .pending {
-  --mark: #e39a12;
+  --mark: #d4ae00;
 }
 .schedule .cancelled {
-  --mark: #db565d;
+  --mark: #db3541;
 }
 .schedule .completed {
-  --mark: #139975;
+  --mark: #ee720b;
 }
 .day-list {
   padding: 18px;

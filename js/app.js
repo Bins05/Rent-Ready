@@ -184,7 +184,7 @@ function equipmentList() {
 }
 const bookingStatuses = ['Pending', 'Confirmed', 'Completed', 'Cancelled'];
 function detailFields(booking) {
-  return `<label class="field">Status<select name="status">${bookingStatuses.map((value) => `<option value="${value.toLowerCase()}" ${value === (booking?.status || 'Pending') ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+  return `<label class="field">Status<select class="status status-editor ${statusClass(booking?.status || 'Pending')}" name="status">${bookingStatuses.map((value) => `<option value="${value.toLowerCase()}" ${value === (booking?.status || 'Pending') ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
  <label class="field">Remarks (optional)<textarea name="remarks" rows="3" maxlength="1500" placeholder="Setup instructions, special requests or payment notes">${escapeHtml(booking?.remarks || '')}</textarea></label>`;
 }
 function editDetails(booking) {
@@ -625,6 +625,11 @@ function dialog(title, fields, button, save) {
   const modal = $('#app-dialog');
   modal.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${title}</h2></div><form class="dialog-form">${fields}<div role="alert" hidden></div><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button type="submit" class="btn btn-primary">${button}</button></div></form>`;
   const form = modal.querySelector('form');
+  const status = form.elements.namedItem('status');
+  if (status)
+    status.onchange = () => {
+      status.className = 'status status-editor ' + status.value;
+    };
   form.onsubmit = async (event) => {
     event.preventDefault();
     const submit = form.querySelector('[type=submit]');
