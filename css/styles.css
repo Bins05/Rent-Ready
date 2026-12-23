@@ -1350,3 +1350,65 @@ tbody tr:last-child td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.inventory {
+  max-width: 840px;
+}
+.inventory ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 20px;
+}
+.inventory li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 18px 0;
+}
+.inventory li + li {
+  border-top: 1px solid var(--line);
+}
+.inventory strong {
+  flex: 1;
+  min-width: 0;
+}
+.inventory li span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.facility-edit {
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  color: var(--brand);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.field select {
+  font-size: 16px;
+  min-height: 44px;
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .inventory li {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .inventory ul {
+    padding: 0 14px;
+  }
+  .inventory li strong {
+    flex-basis: 100%;
+  }
+  .inventory li span {
+    margin-right: auto;
+  }
+  .inventory .panel-head {
+    gap: 8px;
+  }
+  .inventory button {
+    padding-inline: 10px;
+  }
+}

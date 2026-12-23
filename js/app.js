@@ -44,6 +44,7 @@ const formatLongDate = (value) =>
 const normalizeBooking = (booking) => ({
   id: booking.id,
   name: booking.event_name,
+  facility: booking.facility || '',
   customer: booking.customer_name,
   rawDate: booking.rental_date,
   date: formatDate(booking.rental_date),
@@ -54,9 +55,7 @@ const normalizeBooking = (booking) => ({
 const normalizeEquipment = (item) => ({
   id: item.id,
   name: item.name,
-  category: item.category,
-  stock: item.stock,
-  rate: (item.daily_rate_cents || 0) / 100
+  stock: item.stock
 });
 const normalizeEmployee = (employee) => ({
   id: employee.id,
@@ -79,7 +78,7 @@ function bookingRows(items) {
   return items
     .map(
       (booking) => `<div class="booking-row">
-    <div><p class="booking-name">${escapeHtml(booking.name)}</p><p class="booking-sub">${escapeHtml(booking.customer)}</p></div>
+    <div><p class="booking-name">${escapeHtml(booking.name)}</p><p class="booking-sub">${escapeHtml(booking.customer)} · ${escapeHtml(booking.facility || 'Unspecified')}</p></div>
     <div class="booking-sub">${escapeHtml(booking.date)}</div>
     <span class="status ${statusClass(booking.status)}">${booking.status}</span>
     <div class="amount">${peso(booking.total)}<small>total</small></div>
@@ -90,9 +89,6 @@ function bookingRows(items) {
 
 function metric(title, value, note, view) {
   return `<button class="stat-card" data-view="${view}"><span class="stat-top">${title} <span aria-hidden="true">↗</span></span><strong class="stat-value">${value}</strong><span class="stat-note">${note}</span></button>`;
-}
-function stockOf(item) {
-  return item.stock === 0 ? 'Out of stock' : item.stock <= 2 ? 'Low stock' : 'In stock';
 }
 function dashboard() {
   const today = new Date().toLocaleDateString('sv-SE');
@@ -131,30 +127,58 @@ function dashboard() {
  }</div></section></div>`;
 }
 
-function listView(type) {
-  const equipment = type === 'equipment';
-  const options = equipment
-    ? ['In stock', 'Low stock', 'Out of stock']
-    : ['Confirmed', 'Pending', 'Completed', 'Cancelled'];
-  const items = state[type];
-  const rows = items
-    .map((i) => {
-      const status = equipment ? stockOf(i) : i.status;
-      const tone = equipment
-        ? i.stock === 0
-          ? 'cancelled'
-          : i.stock <= 2
-            ? 'pending'
-            : 'confirmed'
-        : statusClass(status);
-      return `<tr data-status="${status}"><td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(equipment ? i.category : i.customer)}</small></td><td>${equipment ? i.stock + ' units' : i.date}</td><td>${peso(equipment ? i.rate : i.total)}</td><td><span class="status ${tone}">${status}</span></td>
- <td>${equipment ? `<button class="btn btn-ghost" data-edit-item="${i.id}">Edit</button>` : ''} <button class="btn btn-danger btn-ghost" data-delete-${equipment ? 'equipment' : 'booking'}="${i.id}">Delete</button></td></tr>`;
-    })
+const facilities = ['Gym', 'Pool Area', 'Zoo', 'Event Place'];
+const basics = ['Tables', 'Chairs'];
+function facilityOptions(selected) {
+  return facilities
+    .map((name) => `<option ${selected === name ? 'selected' : ''}>${name}</option>`)
     .join('');
-  return `<div class="page-intro"><div><h2>${equipment ? 'Inventory' : 'Rental list'}</h2><p class="muted">${equipment ? items.reduce((n, i) => n + i.stock, 0) + ' units across ' + items.length + ' items · ' + items.filter((i) => !i.stock).length + ' out of stock' : items.length + ' bookings'}</p></div>
- ${equipment ? '<button class="btn btn-primary" data-action="new-equipment">+ Add equipment</button>' : '<button class="btn btn-primary" data-action="new-booking">+ New booking</button>'}</div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search ${equipment ? 'items or categories' : 'events or customers'}…" aria-label="Search ${type}"><select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
- <section class="panel table-wrap"><table><thead><tr><th>${equipment ? 'Item' : 'Booking'}</th><th>${equipment ? 'Stock' : 'Rental date'}</th><th>${equipment ? 'Daily rate' : 'Total'}</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matches. Try another search or status.' : 'No ' + type + ' yet.'}</div></section>`;
+}
+function facilityField(selected) {
+  return `<label class="field">Facility<select name="facility" required><option value="">Select a facility</option>${facilityOptions(selected)}</select></label>`;
+}
+function equipmentList() {
+  const missing = basics.filter(
+    (name) =>
+      !state.equipment.some(
+        (item) =>
+          item.name.trim().toLowerCase().replace(/s$/, '') === name.toLowerCase().slice(0, -1)
+      )
+  );
+  const rows = [...state.equipment, ...missing.map((name) => ({ name }))];
+  return `<section class="panel inventory"><div class="panel-head"><h2>Equipment list</h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
+ <ul>${rows
+   .map(
+     (item) =>
+       `<li><strong>${escapeHtml(item.name)}</strong>${
+         item.id
+           ? `
+ <span>${item.stock} ${item.stock === 1 ? 'unit' : 'units'}</span>
+ <button class="btn btn-ghost" data-edit-item="${item.id}" aria-label="Edit ${escapeHtml(item.name)}">Edit</button>
+ <button class="btn btn-danger btn-ghost" data-delete-equipment="${item.id}" aria-label="Delete ${escapeHtml(item.name)}">Delete</button>`
+           : `<button class="btn btn-secondary" data-basic="${item.name}">Set quantity</button>`
+       }</li>`
+   )
+   .join('')}</ul></section>`;
+}
+function listView(type) {
+  if (type === 'equipment') return equipmentList();
+  const options = ['Confirmed', 'Pending', 'Completed', 'Cancelled'];
+  const rows = state.bookings
+    .map(
+      (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
+ <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small></td>
+ <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
+ <td>${i.date}</td><td>${peso(i.total)}</td><td><span class="status ${statusClass(i.status)}">${i.status}</span></td>
+ <td><button class="btn btn-danger btn-ghost" data-delete-booking="${i.id}">Delete</button></td></tr>`
+    )
+    .join('');
+  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Select a facility in the list to change it.</p></div>
+ <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events or customers…" aria-label="Search bookings">
+ <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
+ <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
+ <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
 }
 
 function customerView() {
@@ -164,13 +188,13 @@ function customerView() {
         `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customer === customer.name).length} bookings</td><td><button class="btn btn-danger btn-ghost" data-delete-customer="${customer.id}">Delete</button></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><p class="eyebrow">Supabase workspace</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
+  return `<div class="page-intro"><div><p class="eyebrow">Rainforest Pasig</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
 }
 
 function calendarView() {
   const events = [...state.bookings].sort((a, b) => a.rawDate.localeCompare(b.rawDate));
   const monthLabel = 'All rental dates';
-  return `<div class="page-intro"><div><p class="eyebrow">Supabase workspace</p><h2>Calendar</h2><p class="muted">Your rental schedule from cloud bookings.</p></div></div><section class="panel calendar-panel"><div class="calendar-toolbar"><div><p class="eyebrow">Schedule</p><h3>${monthLabel}</h3></div><span class="calendar-count">${events.length} ${events.length === 1 ? 'booking' : 'bookings'}</span></div>${events.length ? `<div class="agenda-list">${events.map((event) => `<article class="agenda-item"><div class="agenda-date"><strong>${escapeHtml(event.date)}</strong><small>${escapeHtml(formatLongDate(event.rawDate))}</small></div><div><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.customer)} · ${peso(event.total)}</small></div><span class="status ${statusClass(event.status)}">${event.status}</span></article>`).join('')}</div>` : '<div class="empty"><span class="empty-icon">□</span><strong>Your calendar is clear</strong><span>New bookings will appear here automatically.</span></div>'}</section>`;
+  return `<div class="page-intro"><div><p class="eyebrow">Rainforest Pasig</p><h2>Calendar</h2><p class="muted">Your rental schedule from cloud bookings.</p></div></div><section class="panel calendar-panel"><div class="calendar-toolbar"><div><p class="eyebrow">Schedule</p><h3>${monthLabel}</h3></div><span class="calendar-count">${events.length} ${events.length === 1 ? 'booking' : 'bookings'}</span></div>${events.length ? `<div class="agenda-list">${events.map((event) => `<article class="agenda-item"><div class="agenda-date"><strong>${escapeHtml(event.date)}</strong><small>${escapeHtml(formatLongDate(event.rawDate))}</small></div><div><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.customer)} · ${escapeHtml(event.facility || 'Unspecified')} · ${peso(event.total)}</small></div><span class="status ${statusClass(event.status)}">${event.status}</span></article>`).join('')}</div>` : '<div class="empty"><span class="empty-icon">□</span><strong>Your calendar is clear</strong><span>New bookings will appear here automatically.</span></div>'}</section>`;
 }
 
 function render() {
@@ -227,11 +251,14 @@ function render() {
   );
   const search = $('#table-search');
   const filter = $('#status-filter');
+  const venue = $('#facility-filter');
+  if (venue) venue.onchange = apply;
   function apply() {
     let matches = 0;
     document.querySelectorAll('tbody tr').forEach((row) => {
       row.hidden =
         !row.textContent.toLowerCase().includes(search.value.trim().toLowerCase()) ||
+        Boolean(venue?.value && row.dataset.facility !== venue.value) ||
         Boolean(filter?.value && row.dataset.status !== filter.value);
       if (!row.hidden) matches++;
     });
@@ -294,7 +321,7 @@ async function showApp() {
   $('.app-shell').hidden = false;
   $('.admin-only').hidden = state.role !== 'admin';
   $('#sign-out').hidden = false;
-  $('#workspace-user').textContent = state.user?.email || 'Supabase workspace';
+  $('#workspace-user').textContent = state.user?.email || 'Rainforest Pasig';
   await loadCloudData();
   render();
 }
@@ -326,49 +353,60 @@ function showToast(message) {
   setTimeout(() => node.remove(), 3200);
 }
 function openBooking() {
-  $('#app-dialog').innerHTML =
-    `<div class="dialog-head"><p class="eyebrow">Create a rental</p><h2 id="dialog-title">New booking</h2></div><form class="dialog-form" id="booking-form"><label class="field">Event name<input name="name" required placeholder="e.g. Santos Wedding Reception"></label><label class="field">Customer name<input name="customer" required placeholder="Customer or business name"></label><label class="field">Customer email<input name="customerEmail" type="email" placeholder="customer@example.com"></label><label class="field">Customer phone<input name="customerPhone" type="tel" placeholder="09xx xxx xxxx"></label><label class="field">Event date<input name="date" type="date" required></label><label class="field">Estimated total<input name="total" type="number" min="0" required placeholder="0"></label><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button class="btn btn-primary">Create booking</button></div></form>`;
-  $('#app-dialog').showModal();
-  $('#booking-form').onsubmit = async (event) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (!supabase || !state.user) {
-      showToast('Supabase is not connected');
-      return;
+  dialog(
+    'New booking',
+    `${facilityField()}
+ <label class="field">Event name<input name="name" required placeholder="e.g. Basketball tournament"></label>
+ <label class="field">Customer name<input name="customer" required></label>
+ <label class="field">Customer email<input name="customerEmail" type="email"></label>
+ <label class="field">Customer phone<input name="customerPhone" type="tel"></label>
+ <label class="field">Event date<input name="date" type="date" required></label>
+ <label class="field">Estimated total (₱)<input name="total" type="number" min="0" step="0.01" required></label>`,
+    'Create booking',
+    async (v) => {
+      if (!facilities.includes(v.facility)) throw Error('Select a facility.');
+      const owner_id = state.user.id;
+      const { error: customerError } = await supabase
+        .from('customers')
+        .insert({
+          owner_id,
+          full_name: v.customer,
+          email: v.customerEmail,
+          phone: v.customerPhone
+        });
+      if (customerError) throw customerError;
+      const { error } = await supabase
+        .from('bookings')
+        .insert({
+          owner_id,
+          event_name: v.name,
+          facility: v.facility,
+          customer_name: v.customer,
+          rental_date: v.date,
+          status: 'pending',
+          total_cents: Math.round(Number(v.total) * 100)
+        });
+      if (error) throw error;
+      return 'Booking saved';
     }
-    const customerName = String(data.get('customer'));
-    const { error: customerError } = await supabase
-      .from('customers')
-      .insert({
-        owner_id: state.user.id,
-        full_name: customerName,
-        email: String(data.get('customerEmail') || ''),
-        phone: String(data.get('customerPhone') || '')
-      });
-    if (customerError && !customerError.message.includes('duplicate')) {
-      showToast(customerError.message);
-      return;
+  );
+}
+function editFacility(booking) {
+  dialog(
+    'Change facility',
+    `<strong>${escapeHtml(booking.name)} · ${booking.date}</strong>${facilityField(booking.facility)}`,
+    'Save facility',
+    async (v) => {
+      const { error } = await supabase
+        .from('bookings')
+        .update({ facility: v.facility })
+        .eq('id', booking.id)
+        .select('id')
+        .single();
+      if (error) throw error;
+      return 'Facility updated';
     }
-    const { error } = await supabase
-      .from('bookings')
-      .insert({
-        owner_id: state.user.id,
-        event_name: String(data.get('name')),
-        customer_name: customerName,
-        rental_date: String(data.get('date')),
-        status: 'pending',
-        total_cents: Math.round((Number(data.get('total')) || 0) * 100)
-      });
-    if (error) {
-      showToast(error.message);
-      return;
-    }
-    $('#app-dialog').close();
-    await loadCloudData();
-    state.view = 'bookings';
-    render();
-    showToast('Booking and customer saved to Supabase');
-  };
+  );
 }
 function dialog(title, fields, button, save) {
   const modal = $('#app-dialog');
@@ -408,21 +446,17 @@ function dialog(title, fields, button, save) {
   };
   modal.showModal();
 }
-function openEquipment(item) {
+function openEquipment(item, preset = '') {
   dialog(
     item ? 'Edit equipment' : 'Add equipment',
     `
- <label class="field">Equipment name<input name="name" required value="${escapeHtml(item?.name)}"></label>
- <label class="field">Category<input name="category" required value="${escapeHtml(item?.category)}"></label>
- <label class="field">Stock quantity<input name="stock" type="number" min="0" required value="${item?.stock ?? ''}"></label>
- <label class="field">Daily rate (₱)<input name="rate" type="number" min="0" step="0.01" required value="${item?.rate ?? ''}"></label>`,
+ <label class="field">Equipment name<input name="name" required value="${escapeHtml(item?.name ?? preset)}"></label>
+ <label class="field">Stock quantity<input name="stock" type="number" min="0" required value="${item?.stock ?? ''}"></label>`,
     'Save equipment',
     async (v) => {
       const values = {
         name: v.name,
-        category: v.category,
-        stock: Number(v.stock),
-        daily_rate_cents: Math.round(v.rate * 100)
+        stock: Number(v.stock)
       };
       const table = supabase.from('equipment');
       const query = item
@@ -542,14 +576,12 @@ function openCustomer() {
       showToast('Supabase is not connected');
       return;
     }
-    const { error } = await supabase
-      .from('customers')
-      .insert({
-        owner_id: state.user.id,
-        full_name: String(data.get('name')),
-        email: String(data.get('email') || ''),
-        phone: String(data.get('phone') || '')
-      });
+    const { error } = await supabase.from('customers').insert({
+      owner_id: state.user.id,
+      full_name: String(data.get('name')),
+      email: String(data.get('email') || ''),
+      phone: String(data.get('phone') || '')
+    });
     if (error) {
       showToast(error.message);
       return;
@@ -596,6 +628,10 @@ document.addEventListener('change', async (event) => {
 document.addEventListener('click', async (event) => {
   if (state.view === 'bookings' && event.target.closest('[data-action="new-booking"]'))
     openBooking();
+  const basic = event.target.closest('[data-basic]');
+  if (basic) openEquipment(null, basic.dataset.basic);
+  const facility = event.target.closest('[data-facility-id]');
+  if (facility) editFacility(state.bookings.find((b) => b.id === facility.dataset.facilityId));
   if (event.target.closest('[data-action="new-equipment"]')) openEquipment();
   if (event.target.closest('[data-action="new-customer"]')) openCustomer();
   if (event.target.closest('[data-close-dialog]')) $('#app-dialog').close();
