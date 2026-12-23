@@ -1510,3 +1510,27 @@ tbody tr:last-child td {
 .dark .btn-primary {
   color: white;
 }
+.new-contact {
+  display: grid;
+  gap: 15px;
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.status-editor {
+  cursor: pointer;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-size: 13px;
+}
+.status-editor option {
+  color: var(--ink);
+  background: var(--surface);
+}
+.dialog-form,
+.field select {
+  min-width: 0;
+  max-width: 100%;
+}

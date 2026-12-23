@@ -46,6 +46,7 @@ const normalizeBooking = (booking) => ({
   name: booking.event_name,
   facility: booking.facility || '',
   customer: booking.customer_name,
+  customerId: booking.customer_id,
   rawDate: booking.rental_date,
   date: formatDate(booking.rental_date),
   status: booking.status[0].toUpperCase() + booking.status.slice(1),
@@ -169,11 +170,11 @@ function listView(type) {
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
  <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small></td>
  <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
- <td>${i.date}</td><td>${peso(i.total)}</td><td><span class="status ${statusClass(i.status)}">${i.status}</span></td>
+ <td>${i.date}</td><td>${peso(i.total)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><button class="btn btn-danger btn-ghost" data-delete-booking="${i.id}">Delete</button></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Select a facility in the list to change it.</p></div>
+  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Change a facility or status directly in the list.</p></div>
  <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
  <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events or customers…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
@@ -185,7 +186,7 @@ function customerView() {
   const rows = state.customers
     .map(
       (customer) =>
-        `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customer === customer.name).length} bookings</td><td><button class="btn btn-danger btn-ghost" data-delete-customer="${customer.id}">Delete</button></td></tr>`
+        `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customerId === customer.id).length} bookings</td><td><button class="btn btn-danger btn-ghost" data-delete-customer="${customer.id}">Delete</button></td></tr>`
     )
     .join('');
   return `<div class="page-intro"><div><p class="eyebrow">Maybunga Rainforest Park</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
@@ -257,7 +258,11 @@ function render() {
     let matches = 0;
     document.querySelectorAll('tbody tr').forEach((row) => {
       row.hidden =
-        !row.textContent.toLowerCase().includes(search.value.trim().toLowerCase()) ||
+        !Array.from(row.cells)
+          .filter((cell) => !cell.querySelector('select'))
+          .some((cell) =>
+            cell.textContent.toLowerCase().includes(search.value.trim().toLowerCase())
+          ) ||
         Boolean(venue?.value && row.dataset.facility !== venue.value) ||
         Boolean(filter?.value && row.dataset.status !== filter.value);
       if (!row.hidden) matches++;
@@ -359,35 +364,34 @@ function openBooking() {
     'New booking',
     `${facilityField()}
  <label class="field">Event name<input name="name" required placeholder="e.g. Basketball tournament"></label>
- <label class="field">Customer name<input name="customer" required></label>
+ <label class="field">Customer<select name="customerId"><option value="">New customer</option>${state.customers.map((c) => `<option value="${c.id}">${escapeHtml([c.name, c.email, c.phone].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
+ <fieldset class="new-contact"><label class="field">Customer name<input name="customer" required></label>
  <label class="field">Customer email<input name="customerEmail" type="email"></label>
- <label class="field">Customer phone<input name="customerPhone" type="tel"></label>
+ <label class="field">Customer phone<input name="customerPhone" type="tel"></label></fieldset>
  <label class="field">Event date<input name="date" type="date" required></label>
  <label class="field">Estimated total (₱)<input name="total" type="number" min="0" step="0.01" required></label>`,
     'Create booking',
     async (v) => {
       if (!facilities.includes(v.facility)) throw Error('Select a facility.');
-      const owner_id = state.user.id;
-      const { error: customerError } = await supabase.from('customers').insert({
-        owner_id,
-        full_name: v.customer,
-        email: v.customerEmail,
-        phone: v.customerPhone
-      });
-      if (customerError) throw customerError;
-      const { error } = await supabase.from('bookings').insert({
-        owner_id,
-        event_name: v.name,
-        facility: v.facility,
-        customer_name: v.customer,
-        rental_date: v.date,
-        status: 'pending',
-        total_cents: Math.round(Number(v.total) * 100)
+      const { error } = await supabase.rpc('create_booking', {
+        p_customer_id: v.customerId || null,
+        p_name: v.customer || '',
+        p_email: v.customerEmail || '',
+        p_phone: v.customerPhone || '',
+        p_event: v.name,
+        p_facility: v.facility,
+        p_date: v.date,
+        p_cents: Math.round(Number(v.total) * 100)
       });
       if (error) throw error;
       return 'Booking saved';
     }
   );
+  const customer = $('#app-dialog [name=customerId]');
+  customer.onchange = () => {
+    const fields = $('.new-contact');
+    fields.disabled = fields.hidden = Boolean(customer.value);
+  };
 }
 function editFacility(booking) {
   dialog(
@@ -421,7 +425,7 @@ function dialog(title, fields, button, save) {
     alert.hidden = true;
     try {
       const values = Object.fromEntries(new FormData(form));
-      for (const field of form.querySelectorAll('input:not([type=password])')) {
+      for (const field of form.querySelectorAll('input:not([type=password]):enabled')) {
         values[field.name] = field.value.trim();
         if (field.required && !values[field.name])
           throw Error('Please fill in all required fields.');
@@ -568,32 +572,22 @@ function bindSettings() {
   };
 }
 function openCustomer() {
-  $('#app-dialog').innerHTML =
-    `<div class="dialog-head"><p class="eyebrow">Customer directory</p><h2 id="dialog-title">New customer</h2></div><form class="dialog-form" id="customer-form"><label class="field">Full name<input name="name" required placeholder="Customer or business name"></label><label class="field">Email<input name="email" type="email" placeholder="customer@example.com"></label><label class="field">Phone<input name="phone" type="tel" placeholder="09xx xxx xxxx"></label><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button class="btn btn-primary">Save customer</button></div></form>`;
-  $('#app-dialog').showModal();
-  $('#customer-form').onsubmit = async (event) => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    if (!supabase || !state.user) {
-      showToast('Supabase is not connected');
-      return;
+  dialog(
+    'New customer',
+    `<label class="field">Full name<input name="name" required></label><label class="field">Email<input name="email" type="email"></label><label class="field">Phone<input name="phone" type="tel"></label>`,
+    'Save customer',
+    async (v) => {
+      const { data, error } = await supabase.rpc('save_customer', {
+        p_name: v.name,
+        p_email: v.email,
+        p_phone: v.phone
+      });
+      if (error) throw error;
+      return state.customers.some((c) => c.id === data)
+        ? 'Customer already in directory'
+        : 'Customer saved';
     }
-    const { error } = await supabase.from('customers').insert({
-      owner_id: state.user.id,
-      full_name: String(data.get('name')),
-      email: String(data.get('email') || ''),
-      phone: String(data.get('phone') || '')
-    });
-    if (error) {
-      showToast(error.message);
-      return;
-    }
-    $('#app-dialog').close();
-    await loadCloudData();
-    state.view = 'customers';
-    render();
-    showToast('Customer saved to Supabase');
-  };
+  );
 }
 function closeMenu() {
   $('#sidebar').classList.remove('open');
@@ -614,18 +608,53 @@ $('#menu-toggle').onclick = () => {
 $('#scrim').onclick = closeMenu;
 document.addEventListener('change', async (event) => {
   const editor = event.target.closest('[data-edit-employee]');
-  if (!editor || !supabase || state.role !== 'admin') return;
-  const { error } = await supabase
-    .from('employees')
-    .update({ role: editor.value })
-    .eq('id', editor.dataset.editEmployee);
-  if (error) {
-    showToast(error.message);
+  const status = event.target.closest('[data-booking-status]');
+  if (!supabase || (!editor && !status)) return;
+  const control = editor || status;
+  const original = editor
+    ? state.employees.find((e) => e.id === editor.dataset.editEmployee)?.role
+    : state.bookings.find((b) => b.id === status.dataset.bookingStatus)?.status.toLowerCase();
+  if (!original || control.disabled) return;
+  if (
+    editor &&
+    (state.role !== 'admin' ||
+      !window.confirm('Change this account’s access to ' + editor.value + '?'))
+  ) {
+    editor.value = original;
     return;
   }
-  await loadCloudData();
-  render();
-  showToast('Employee role updated');
+  control.disabled = true;
+  try {
+    const { error } = editor
+      ? await supabase.rpc('set_employee_role', {
+          p_employee_id: editor.dataset.editEmployee,
+          p_role: editor.value
+        })
+      : await supabase
+          .from('bookings')
+          .update({ status: status.value })
+          .eq('id', status.dataset.bookingStatus)
+          .eq('status', original)
+          .select('id')
+          .single();
+    if (error) throw error;
+    const filters = ['#table-search', '#facility-filter', '#status-filter'].map((id) => [
+      id,
+      $(id)?.value
+    ]);
+    await loadCloudData();
+    render();
+    if (status && state.view === 'bookings') {
+      for (const [id, value] of filters) if (value !== undefined) $(id).value = value;
+      $('#table-search').oninput();
+    }
+    showToast(editor ? 'Employee access updated' : 'Booking status updated');
+  } catch (error) {
+    control.value = original;
+    showToast(error.message);
+  } finally {
+    control.disabled = false;
+  }
 });
 document.addEventListener('click', async (event) => {
   if (state.view === 'bookings' && event.target.closest('[data-action="new-booking"]'))
