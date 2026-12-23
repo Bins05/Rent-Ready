@@ -160,28 +160,6 @@ select:focus-visible {
 .auth-heading p:last-child {
   margin: 0;
 }
-.role-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  margin-bottom: 22px;
-  border-radius: 10px;
-  background: #f0f5fe;
-}
-.role-option {
-  padding: 9px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 700;
-}
-.role-option.active {
-  background: var(--surface);
-  color: var(--brand-dark);
-  box-shadow: 0 2px 7px #1327480e;
-}
 .auth-form {
   display: grid;
   gap: 16px;
@@ -1469,7 +1447,6 @@ tbody tr:last-child td {
   :is(
     .sidebar-foot,
     th,
-    .role-switch,
     .calendar-count,
     .status.completed,
     .btn-secondary:hover,

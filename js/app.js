@@ -7,7 +7,7 @@ const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabase
 
 const state = {
   authenticated: false,
-  role: 'admin',
+  role: 'employee',
   user: null,
   view: 'dashboard',
   bookings: [],
@@ -224,6 +224,7 @@ function calendarView() {
 }
 
 function render() {
+  if (state.view === 'admin' && state.role !== 'admin') state.view = 'dashboard';
   const titles = {
     dashboard: 'Dashboard',
     equipment: 'Equipment',
@@ -348,9 +349,10 @@ async function showApp() {
   $('#account-role').textContent = state.role === 'admin' ? 'Administrator' : 'Employee';
   $('#main-content').textContent = 'Loading…';
   $('#auth-screen').hidden = true;
+  if (state.role === 'admin') $('[data-view="settings"]').before(adminNav);
+  else adminNav.remove();
   $('#sidebar').hidden = false;
   $('.app-shell').hidden = false;
-  $('.admin-only').hidden = state.role !== 'admin';
   $('#sign-out').hidden = false;
   $('#workspace-user').textContent = accountLabel(state.user?.email) || 'Maybunga Rainforest Park';
   await loadCloudData();
@@ -361,6 +363,9 @@ function showAuth() {
   closeMenu();
   $('#app-dialog').close();
   $('#main-content').replaceChildren();
+  adminNav.remove();
+  state.role = 'employee';
+  state.employees = [];
   state.user = null;
   state.view = 'dashboard';
   $('#login-form').reset();
@@ -700,6 +705,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (deleteEmployee) {
+    if (state.role !== 'admin') return;
     const employee = state.employees.find(
       (item) => item.id === deleteEmployee.dataset.deleteEmployee
     );
@@ -738,19 +744,6 @@ document.addEventListener('click', async (event) => {
     showToast(`${table[0].toUpperCase()}${table.slice(1)} deleted`);
   }
 });
-document.querySelectorAll('.role-option').forEach(
-  (button) =>
-    (button.onclick = () => {
-      state.role = button.dataset.role;
-      document.querySelectorAll('.role-option').forEach((option) => {
-        const active = option === button;
-        option.classList.toggle('active', active);
-        option.setAttribute('aria-selected', active);
-      });
-      $('.auth-submit').textContent =
-        `Sign in as ${state.role[0].toUpperCase()}${state.role.slice(1)}`;
-    })
-);
 $('#login-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
@@ -766,7 +759,7 @@ $('#login-form').onsubmit = async (event) => {
   submit.textContent = 'Signing in…';
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   submit.disabled = false;
-  submit.textContent = `Sign in as ${state.role[0].toUpperCase()}${state.role.slice(1)}`;
+  submit.textContent = 'Sign in';
   if (error) {
     showToast(error.message);
     return;
@@ -836,4 +829,7 @@ document
     (b) =>
       (b.firstElementChild.innerHTML = `<svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" fill="none"><path d="${paths[b.dataset.view]}"/></svg>`)
   );
+const adminNav = $('.admin-only');
+adminNav.remove();
+adminNav.hidden = false;
 bootstrapAuth();
