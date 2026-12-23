@@ -91,15 +91,30 @@ select:focus-visible {
   letter-spacing: -0.04em;
 }
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  background: var(--brand);
-  color: white;
-  font-size: 17px;
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
 }
+.park-intro {
+  align-items: center;
+}
+.pasig-banner {
+  width: clamp(155px, 17vw, 217px);
+  height: auto;
+  max-width: 100%;
+  display: block;
+}
+@media (max-width: 590px) {
+  .pasig-banner {
+    margin-top: 18px;
+  }
+}
+.dark .pasig-banner {
+  background: white;
+  border-radius: 10px;
+  padding: 9px 14px;
+}
+
 .auth-screen {
   min-height: 100dvh;
   display: grid;
@@ -163,7 +178,7 @@ select:focus-visible {
   font-weight: 700;
 }
 .role-option.active {
-  background: white;
+  background: var(--surface);
   color: var(--brand-dark);
   box-shadow: 0 2px 7px #1327480e;
 }
@@ -328,7 +343,7 @@ h3 {
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: white;
+  background: var(--surface);
 }
 .menu-btn {
   display: none;
@@ -370,7 +385,7 @@ main {
   transform: translateY(-1px);
 }
 .btn-secondary {
-  background: white;
+  background: var(--surface);
   border-color: var(--line);
   color: var(--ink);
 }
@@ -495,7 +510,7 @@ main {
   align-items: center;
   gap: 15px;
   padding: 17px 0;
-  border-bottom: 1px solid #e8eff9;
+  border-bottom: 1px solid var(--line);
 }
 .booking-row:last-child {
   border-bottom: 0;
@@ -588,7 +603,7 @@ main {
   align-items: center;
   gap: 12px;
   padding: 15px 0;
-  border-bottom: 1px solid #e8eff9;
+  border-bottom: 1px solid var(--line);
 }
 .member-row:last-child,
 .settings-list > div:last-child {
@@ -711,7 +726,7 @@ main {
   align-items: center;
   gap: 18px;
   padding: 18px 0;
-  border-bottom: 1px solid #e8eff9;
+  border-bottom: 1px solid var(--line);
 }
 .agenda-item:last-child {
   border-bottom: 0;
@@ -751,7 +766,7 @@ main {
   border: 1px solid var(--line);
   border-radius: 9px;
   outline: none;
-  background: white;
+  background: var(--surface);
 }
 .search:focus,
 input:focus,
@@ -858,7 +873,7 @@ td small {
   border-radius: 8px;
   outline: none;
   color: var(--ink);
-  background: white;
+  background: var(--surface);
 }
 .dialog-actions {
   display: flex;
@@ -1179,7 +1194,7 @@ td small {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  background: white;
+  background: var(--surface);
   border: 0;
   border-bottom: 1px solid var(--line);
   padding: 18px 0;
@@ -1411,4 +1426,87 @@ tbody tr:last-child td {
   .inventory button {
     padding-inline: 10px;
   }
+}
+.setting.switch {
+  cursor: pointer;
+  flex-direction: row;
+  align-items: center;
+}
+.switch span {
+  flex-shrink: 0;
+}
+.switch input:focus-visible + span {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+.switch input:disabled + span {
+  opacity: 0.65;
+}
+:root.dark {
+  color-scheme: dark;
+  --canvas: #0b1424;
+  --surface: #142137;
+  --ink: #f2f6ff;
+  --line: #30435f;
+  --muted: #bac9df;
+  --brand: #8bbaff;
+  --brand-dark: #adcfff;
+  --mint: #203b63;
+  --danger: #ffb9ba;
+}
+.dark body,
+.dark .auth-screen {
+  background: var(--canvas);
+}
+.dark .topbar,
+.dark dialog,
+.dark .member-row select,
+.dark .search {
+  background: var(--surface);
+  color: var(--ink);
+}
+.dark
+  :is(
+    .sidebar-foot,
+    th,
+    .role-switch,
+    .calendar-count,
+    .status.completed,
+    .btn-secondary:hover,
+    .btn-ghost:hover,
+    .nav-item:hover
+  ) {
+  background: #1d2e49;
+  color: var(--ink);
+}
+.dark :is(.nav-item, .nav-item span) {
+  color: var(--muted);
+}
+.dark :is(.nav-item.active, .nav-item.active span) {
+  color: var(--brand);
+}
+.dark :is(.btn-primary, .stat-card:first-child, .switch input:checked + span) {
+  background: #2058d6;
+}
+.dark .btn-primary:hover {
+  background: #1949bb;
+}
+.dark .status.pending {
+  background: #493819;
+  color: #ffdf93;
+}
+.dark :is(.btn-danger, .status.cancelled, [role='alert']) {
+  background: #4b222e;
+  border-color: #783645;
+  color: var(--danger);
+}
+.dark .toast {
+  background: var(--mint);
+  border-color: var(--line);
+}
+.dark .skip-link {
+  background: var(--surface);
+}
+.dark .btn-primary {
+  color: white;
 }

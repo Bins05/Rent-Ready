@@ -103,7 +103,7 @@ function dashboard() {
   const name = String(state.user.user_metadata?.full_name || '')
     .trim()
     .split(' ')[0];
-  return `<div class="page-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div></div>
+  return `<div class="page-intro park-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div><img class="pasig-banner" src="/pasig.png" width="360" height="133" alt="Lungsod ng Pasig — Umaagos ang Pag-asa"></div>
  <section class="stats-grid" aria-label="Rental overview">
  ${metric('Upcoming bookings', upcoming.length, 'From today onward', 'bookings')}
  ${metric('Booking value', peso(amount), 'Confirmed and completed', 'bookings')}
@@ -188,13 +188,13 @@ function customerView() {
         `<tr><td><strong>${escapeHtml(customer.name)}</strong><small>${escapeHtml(customer.email || 'No email')}</small></td><td>${escapeHtml(customer.phone || '—')}</td><td>${state.bookings.filter((booking) => booking.customer === customer.name).length} bookings</td><td><button class="btn btn-danger btn-ghost" data-delete-customer="${customer.id}">Delete</button></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><p class="eyebrow">Rainforest Pasig</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
+  return `<div class="page-intro"><div><p class="eyebrow">Maybunga Rainforest Park</p><h2>Customers</h2><p class="muted">Customer records connected to your rentals.</p></div><button class="btn btn-primary" data-action="new-customer">+ New customer</button></div><div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search customers…" aria-label="Search customers"></div><section class="panel table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Bookings</th><th>Actions</th></tr></thead><tbody>${rows || '<tr><td colspan="4"><div class="empty">No customers yet. Add one or create a booking.</div></td></tr>'}</tbody></table></section>`;
 }
 
 function calendarView() {
   const events = [...state.bookings].sort((a, b) => a.rawDate.localeCompare(b.rawDate));
   const monthLabel = 'All rental dates';
-  return `<div class="page-intro"><div><p class="eyebrow">Rainforest Pasig</p><h2>Calendar</h2><p class="muted">Your rental schedule from cloud bookings.</p></div></div><section class="panel calendar-panel"><div class="calendar-toolbar"><div><p class="eyebrow">Schedule</p><h3>${monthLabel}</h3></div><span class="calendar-count">${events.length} ${events.length === 1 ? 'booking' : 'bookings'}</span></div>${events.length ? `<div class="agenda-list">${events.map((event) => `<article class="agenda-item"><div class="agenda-date"><strong>${escapeHtml(event.date)}</strong><small>${escapeHtml(formatLongDate(event.rawDate))}</small></div><div><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.customer)} · ${escapeHtml(event.facility || 'Unspecified')} · ${peso(event.total)}</small></div><span class="status ${statusClass(event.status)}">${event.status}</span></article>`).join('')}</div>` : '<div class="empty"><span class="empty-icon">□</span><strong>Your calendar is clear</strong><span>New bookings will appear here automatically.</span></div>'}</section>`;
+  return `<div class="page-intro"><div><p class="eyebrow">Maybunga Rainforest Park</p><h2>Calendar</h2><p class="muted">Your rental schedule from cloud bookings.</p></div></div><section class="panel calendar-panel"><div class="calendar-toolbar"><div><p class="eyebrow">Schedule</p><h3>${monthLabel}</h3></div><span class="calendar-count">${events.length} ${events.length === 1 ? 'booking' : 'bookings'}</span></div>${events.length ? `<div class="agenda-list">${events.map((event) => `<article class="agenda-item"><div class="agenda-date"><strong>${escapeHtml(event.date)}</strong><small>${escapeHtml(formatLongDate(event.rawDate))}</small></div><div><strong>${escapeHtml(event.name)}</strong><small>${escapeHtml(event.customer)} · ${escapeHtml(event.facility || 'Unspecified')} · ${peso(event.total)}</small></div><span class="status ${statusClass(event.status)}">${event.status}</span></article>`).join('')}</div>` : '<div class="empty"><span class="empty-icon">□</span><strong>Your calendar is clear</strong><span>New bookings will appear here automatically.</span></div>'}</section>`;
 }
 
 function render() {
@@ -313,7 +313,8 @@ async function loadCloudData() {
 }
 
 async function showApp() {
-  state.view = linkLogin ? 'settings' : startPage();
+  state.view = linkLogin ? 'settings' : 'dashboard';
+  applyTheme(state.user.user_metadata?.dark_mode === true);
   $('#account-role').textContent = state.role === 'admin' ? 'Administrator' : 'Employee';
   $('#main-content').textContent = 'Loading…';
   $('#auth-screen').hidden = true;
@@ -321,11 +322,12 @@ async function showApp() {
   $('.app-shell').hidden = false;
   $('.admin-only').hidden = state.role !== 'admin';
   $('#sign-out').hidden = false;
-  $('#workspace-user').textContent = state.user?.email || 'Rainforest Pasig';
+  $('#workspace-user').textContent = state.user?.email || 'Maybunga Rainforest Park';
   await loadCloudData();
   render();
 }
 function showAuth() {
+  applyTheme(false);
   closeMenu();
   $('#app-dialog').close();
   $('#main-content').replaceChildren();
@@ -366,26 +368,22 @@ function openBooking() {
     async (v) => {
       if (!facilities.includes(v.facility)) throw Error('Select a facility.');
       const owner_id = state.user.id;
-      const { error: customerError } = await supabase
-        .from('customers')
-        .insert({
-          owner_id,
-          full_name: v.customer,
-          email: v.customerEmail,
-          phone: v.customerPhone
-        });
+      const { error: customerError } = await supabase.from('customers').insert({
+        owner_id,
+        full_name: v.customer,
+        email: v.customerEmail,
+        phone: v.customerPhone
+      });
       if (customerError) throw customerError;
-      const { error } = await supabase
-        .from('bookings')
-        .insert({
-          owner_id,
-          event_name: v.name,
-          facility: v.facility,
-          customer_name: v.customer,
-          rental_date: v.date,
-          status: 'pending',
-          total_cents: Math.round(Number(v.total) * 100)
-        });
+      const { error } = await supabase.from('bookings').insert({
+        owner_id,
+        event_name: v.name,
+        facility: v.facility,
+        customer_name: v.customer,
+        rental_date: v.date,
+        status: 'pending',
+        total_cents: Math.round(Number(v.total) * 100)
+      });
       if (error) throw error;
       return 'Booking saved';
     }
@@ -431,7 +429,7 @@ function dialog(title, fields, button, save) {
       const message = await save(values);
       if (!state.user || !modal.contains(form) || !modal.open) return;
       modal.close();
-      if (message.link) showInvite(message);
+      if (message.kind === 'staff-invitation') showInvite(message);
       else showToast(message);
       await loadCloudData();
       render();
@@ -488,8 +486,9 @@ function inviteStaff() {
         const detail = await error.context?.json?.().catch(() => null);
         throw Error(detail?.error || detail?.message || error.message);
       }
-      if (!data?.link) throw Error('Invitation unavailable.');
-      return { link: data.link, email: v.email };
+      if (typeof data?.link !== 'string' || !data.link.startsWith('https://'))
+        throw Error('Invitation unavailable.');
+      return { kind: 'staff-invitation', link: data.link, email: v.email };
     }
   );
 }
@@ -524,12 +523,10 @@ function settings() {
  <div class="setting"><div><strong>Display name</strong><small>${escapeHtml(state.user.user_metadata?.full_name || 'Set your name')}</small></div><button class="btn btn-secondary" id="rename">Edit name</button></div>
  <div class="setting"><div><strong>${escapeHtml(state.user.email)}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
  <div class="setting"><div><strong>Password</strong><small>Set your first password or update it here.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
- <div class="setting"><div><strong>Start page</strong><small>Choose where you land after signing in.</small></div><select id="start-page" class="btn btn-secondary" aria-label="Start page">${pages.map((p) => `<option value="${p}" ${startPage() === p ? 'selected' : ''}>${p[0].toUpperCase() + p.slice(1)}</option>`).join('')}</select></div></section>`;
+ <label class="setting switch"><div><strong>Dark mode</strong><small>Use a darker theme for Maybunga Rainforest Park.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
 }
-const pages = ['dashboard', 'bookings', 'equipment', 'customers', 'calendar'];
-function startPage() {
-  const p = state.user.user_metadata?.start_page;
-  return pages.includes(p) ? p : 'dashboard';
+function applyTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
 }
 async function updateAccount(changes) {
   const { data, error } = await supabase.auth.updateUser(changes);
@@ -555,14 +552,19 @@ function bindSettings() {
         return updateAccount({ password: v.password });
       }
     );
-  $('#start-page').onchange = async (event) => {
-    event.target.disabled = true;
+  $('#dark-mode').onchange = async ({ target }) => {
+    const dark = target.checked;
+    target.disabled = true;
+    applyTheme(dark);
     try {
-      showToast(await updateAccount({ data: { start_page: event.target.value } }));
+      await updateAccount({ data: { dark_mode: dark } });
     } catch (error) {
+      target.checked = !dark;
+      applyTheme(!dark);
       showToast(error.message);
+    } finally {
+      target.disabled = false;
     }
-    render();
   };
 }
 function openCustomer() {
