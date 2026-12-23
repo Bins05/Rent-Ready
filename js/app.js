@@ -1,3 +1,4 @@
+import { paymentAmounts } from './payments.js';
 import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -53,6 +54,11 @@ const normalizeBooking = (booking) => ({
   rawDate: booking.rental_date,
   date: formatDate(booking.rental_date),
   status: booking.status[0].toUpperCase() + booking.status.slice(1),
+  totalCents: booking.total_cents,
+  paidCents: booking.paid_cents ?? null,
+  reservationCents: booking.reservation_cents ?? 0,
+  receipt: booking.or_number || '',
+  revision: booking.revision,
   total: (booking.total_cents || 0) / 100,
   createdAt: booking.created_at
 });
@@ -187,43 +193,24 @@ function detailFields(booking) {
   return `<label class="field">Status<select class="status status-editor ${statusClass(booking?.status || 'Pending')}" name="status">${bookingStatuses.map((value) => `<option value="${value.toLowerCase()}" ${value === (booking?.status || 'Pending') ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
  <label class="field">Remarks (optional)<textarea name="remarks" rows="3" maxlength="1500" placeholder="Setup instructions, special requests or payment notes">${escapeHtml(booking?.remarks || '')}</textarea></label>`;
 }
-function editDetails(booking) {
-  dialog(
-    'Edit booking',
-    `<strong>${escapeHtml(booking.name)} · ${booking.date}</strong>${detailFields(booking)}`,
-    'Save changes',
-    async (v) => {
-      const { error } = await supabase
-        .from('bookings')
-        .update({ status: v.status, remarks: v.remarks.trim() })
-        .eq('id', booking.id)
-        .eq('status', booking.status.toLowerCase())
-        .eq('remarks', booking.remarks)
-        .select('id')
-        .single();
-      if (error) throw error;
-      return 'Booking updated';
-    }
-  );
-}
 function listView(type) {
   if (type === 'equipment') return equipmentList();
   const options = bookingStatuses;
   const rows = state.bookings
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small>${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small>${i.receipt ? `<small class="receipt">OR #${escapeHtml(i.receipt)}</small>` : ''}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
- <td>${i.date}</td><td>${peso(i.total)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
+ <td>${i.date}</td><td>${paymentSummary(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><button class="btn btn-ghost" data-details="${i.id}">Edit</button> ${deleteButton('booking', i)}</td></tr>`
     )
     .join('');
   return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">${state.bookings.length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
  <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events, customers or remarks…" aria-label="Search bookings">
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events, customers, OR numbers or remarks…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
- <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
+ <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
 }
 
 function customerView() {
@@ -267,7 +254,7 @@ function calendarView() {
  <div class="schedule"><section class="panel" aria-label="${label}"><div class="month-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
  <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div></section>
  <section class="panel day-list" aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
- ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${escapeHtml(b.name)}</h4><p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}<div><strong>${peso(b.total)}</strong><button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
+ ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${escapeHtml(b.name)}</h4><p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
  <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
 }
 function bindCalendar() {
@@ -568,21 +555,97 @@ function showToast(message) {
   $('#toast-region').append(node);
   setTimeout(() => node.remove(), 3200);
 }
-function openBooking() {
-  dialog(
-    'New booking',
-    `${facilityField()}
- <label class="field">Event name<input name="name" required placeholder="e.g. Community gathering"></label>
- <label class="field">Customer<select name="customerId"><option value="">New customer</option>${state.customers.map((c) => `<option value="${c.id}">${escapeHtml([c.name, c.email, c.phone].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
+function paymentSummary(booking) {
+  const paid = booking.paidCents;
+  const remaining = paid === null ? null : booking.totalCents - paid;
+  const label =
+    paid === null
+      ? 'Payment not recorded'
+      : remaining === 0
+        ? 'Paid in full'
+        : peso(remaining / 100) + ' balance';
+  return `<span class="payment-summary"><strong>${peso(booking.total)} total</strong>
+ ${paid === null ? '' : `<small>${peso(paid / 100)} paid</small>`}
+ <small class="${paid !== null && !remaining ? 'settled' : ''}">${label}</small></span>`;
+}
+function amountField(name, label, value, required = false) {
+  return `<label class="field">${label} (₱)<input type="number" inputmode="decimal" name="${name}" min="0" max="21474836.47" step="0.01" value="${value == null ? '' : (value / 100).toFixed(2)}" ${required ? 'required' : ''} placeholder="0.00"></label>`;
+}
+function paymentFields(b) {
+  return `<fieldset class="payments"><legend>Payment details</legend>
+ ${amountField('total', 'Booking total', b?.totalCents, true)}
+ <label class="field">OR number (optional)<input name="receipt" type="text" maxlength="64" value="${escapeHtml(b?.receipt)}" placeholder="Official receipt number"></label>
+ ${amountField('reservation', 'Reservation payment', b?.reservationCents || null)}
+ ${amountField('paid', 'Total paid', b?.paidCents)}
+ <small>Total paid includes the reservation. ${b?.paidCents === null ? 'Enter 0 for an unpaid booking.' : 'Leave blank if only the reservation was paid.'}</small>
+ <div class="payment-preview"><output aria-live="polite"></output><button type="button" class="btn btn-secondary" data-paid>Paid in full</button></div></fieldset>`;
+}
+function openBooking(booking) {
+  const editing = Boolean(booking);
+  const unknown = editing && booking.paidCents === null;
+  const current = booking?.facility;
+  const legacy = editing && !facilities.includes(current);
+  const customerOptions = state.customers
+    .map(
+      (c) =>
+        `<option value="${c.id}" ${booking?.customerId === c.id ? 'selected' : ''}>${escapeHtml([c.name, c.email, c.phone].filter(Boolean).join(' · '))}</option>`
+    )
+    .join('');
+  const customerField = editing
+    ? `<label class="field">Customer<select name="customerId"><option value="">Keep current · ${escapeHtml(booking.customer)}</option>${customerOptions}</select></label>`
+    : `<label class="field">Customer<select name="customerId"><option value="">New customer</option>${customerOptions}</select></label>
  <fieldset class="new-contact"><label class="field">Customer name<input name="customer" required></label>
  <label class="field">Customer email<input name="customerEmail" type="email"></label>
- <label class="field">Customer phone<input name="customerPhone" type="tel"></label></fieldset>
- <label class="field">Event date<input name="date" type="date" required></label>
- <label class="field">Estimated total (₱)<input name="total" type="number" min="0" step="0.01" required></label>${detailFields()}`,
-    'Create booking',
+ <label class="field">Customer phone<input name="customerPhone" type="tel"></label></fieldset>`;
+  dialog(
+    editing ? 'Edit booking' : 'New booking',
+    `<label class="field">Event name<input name="name" value="${escapeHtml(booking?.name)}" required placeholder="e.g. Community gathering"></label>
+ ${legacy ? `<label class="field">Facility<select name="facility"><option value="">Keep current · ${escapeHtml(current || 'Unspecified')}</option>${facilityOptions()}</select></label>` : facilityField(current)}
+ ${customerField}
+ <label class="field">Event date<input name="date" type="date" required value="${booking?.rawDate || ''}"></label>
+ ${detailFields(booking)}${paymentFields(booking)}`,
+    editing ? 'Save changes' : 'Create booking',
     async (v) => {
-      if (!facilities.includes(v.facility)) throw Error('Select a facility.');
-      const { error } = await supabase.rpc('book_with_details', {
+      const amounts = paymentAmounts(v, unknown);
+      const receipt = v.receipt.trim() || null;
+      if (v.facility && !facilities.includes(v.facility)) throw Error('Select a facility.');
+      if (editing) {
+        const changes = {
+          event_name: v.name,
+          rental_date: v.date,
+          status: v.status,
+          remarks: v.remarks.trim(),
+          or_number: receipt,
+          ...amounts
+        };
+        if (v.facility) changes.facility = v.facility;
+        if (v.customerId && v.customerId !== booking.customerId) {
+          const contact = state.customers.find((c) => c.id === v.customerId);
+          if (!contact) throw Error('Refresh and choose a customer again.');
+          changes.customer_id = contact.id;
+          changes.customer_name = contact.name;
+        }
+        const { data, error } = await supabase
+          .from('bookings')
+          .update(changes)
+          .eq('id', booking.id)
+          .eq('revision', booking.revision)
+          .select('id')
+          .maybeSingle();
+        if (error) throw error;
+        if (!data)
+          throw Error(
+            'This booking changed or was removed. Close this form and refresh before editing again.'
+          );
+        if (state.view === 'calendar' || booking.rawDate !== v.date) {
+          selectedDay = v.date;
+          if (calendarFacility && calendarFacility !== v.facility) calendarFacility = '';
+        }
+        return booking.rawDate === v.date
+          ? 'Booking updated'
+          : 'Rescheduled for ' + formatDate(v.date);
+      }
+      const { error } = await supabase.rpc('book_with_payment', {
         p_status: v.status,
         p_remarks: v.remarks.trim(),
         p_customer_id: v.customerId || null,
@@ -592,34 +655,59 @@ function openBooking() {
         p_event: v.name,
         p_facility: v.facility,
         p_date: v.date,
-        p_cents: Math.round(Number(v.total) * 100)
+        p_cents: amounts.total_cents,
+        p_or_number: receipt,
+        p_reservation: amounts.reservation_cents,
+        p_paid: amounts.paid_cents
       });
       if (error) throw error;
       return 'Booking saved';
     }
   );
-  const customer = $('#app-dialog [name=customerId]');
-  customer.onchange = () => {
-    const fields = $('.new-contact');
-    fields.disabled = fields.hidden = Boolean(customer.value);
-  };
-}
-function editFacility(booking) {
-  dialog(
-    'Change facility',
-    `<strong>${escapeHtml(booking.name)} · ${booking.date}</strong>${facilityField(booking.facility)}`,
-    'Save facility',
-    async (v) => {
-      const { error } = await supabase
-        .from('bookings')
-        .update({ facility: v.facility })
-        .eq('id', booking.id)
-        .select('id')
-        .single();
-      if (error) throw error;
-      return 'Facility updated';
+  const form = $('#app-dialog form');
+  const { customerId, total, paid, reservation } = form.elements;
+  if (!editing)
+    customerId.onchange = () => {
+      const fields = $('.new-contact');
+      fields.disabled = fields.hidden = Boolean(customerId.value);
+    };
+  const preview = () => {
+    const output = form.querySelector('output');
+    const full = form.querySelector('[data-paid]');
+    full.disabled = !total.value || !total.validity.valid;
+    paid.placeholder = reservation.value || '0.00';
+    output.classList.remove('invalid');
+    if (!total.value) {
+      output.textContent = 'Enter a booking total';
+      return;
     }
-  );
+    try {
+      const amounts = paymentAmounts(
+        { total: total.value, reservation: reservation.value, paid: paid.value },
+        unknown
+      );
+      output.textContent =
+        amounts.paid_cents === null
+          ? 'Payment not recorded'
+          : `Paid ${peso(amounts.paid_cents / 100)} · Balance ${peso((amounts.total_cents - amounts.paid_cents) / 100)}`;
+    } catch (error) {
+      output.classList.add('invalid');
+      output.textContent = error.message;
+    }
+  };
+  // Follow changes to the deposit until staff enter a separate cumulative payment.
+  let followsDeposit = booking?.paidCents == null || booking.paidCents === booking.reservationCents;
+  form.oninput = (event) => {
+    if (event.target === paid) followsDeposit = !paid.value;
+    if (event.target === reservation && followsDeposit) paid.value = reservation.value;
+    preview();
+  };
+  form.querySelector('[data-paid]').onclick = () => {
+    followsDeposit = false;
+    paid.value = total.value;
+    preview();
+  };
+  preview();
 }
 function dialog(title, fields, button, save) {
   const modal = $('#app-dialog');
@@ -655,6 +743,7 @@ function dialog(title, fields, button, save) {
     } catch (error) {
       alert.textContent = error.message;
       alert.hidden = false;
+      alert.scrollIntoView({ block: 'nearest' });
     } finally {
       submit.disabled = false;
       modal.oncancel = null;
@@ -855,11 +944,17 @@ document.addEventListener('click', async (event) => {
   if (state.view === 'bookings' && event.target.closest('[data-action="new-booking"]'))
     openBooking();
   const details = event.target.closest('[data-details]');
-  if (details) editDetails(state.bookings.find((b) => b.id === details.dataset.details));
+  if (details) {
+    const booking = state.bookings.find((b) => b.id === details.dataset.details);
+    if (booking) openBooking(booking);
+  }
   const basic = event.target.closest('[data-basic]');
   if (basic) openEquipment(null, basic.dataset.basic);
   const facility = event.target.closest('[data-facility-id]');
-  if (facility) editFacility(state.bookings.find((b) => b.id === facility.dataset.facilityId));
+  if (facility) {
+    const booking = state.bookings.find((b) => b.id === facility.dataset.facilityId);
+    if (booking) openBooking(booking);
+  }
   if (event.target.closest('[data-action="new-equipment"]')) openEquipment();
   if (event.target.closest('[data-action="new-customer"]')) openCustomer();
   if (event.target.closest('[data-close-dialog]')) $('#app-dialog').close();
