@@ -16,35 +16,98 @@
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <section class="auth-screen" id="auth-screen" aria-labelledby="auth-title">
-      <div class="auth-brand"><span class="brand-mark" aria-hidden="true">R</span><span>RentReady</span></div>
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">R</span><span>RentReady</span>
+      </div>
       <div class="auth-card">
-        <div class="auth-heading"><p class="eyebrow">Rental operations</p><h1 id="auth-title">Welcome back</h1><p>Sign in to manage your rental workspace.</p></div>
-        <div class="role-switch" role="tablist" aria-label="Choose account type"><button class="role-option active" type="button" data-role="admin" role="tab" aria-selected="true">Admin</button><button class="role-option" type="button" data-role="employee" role="tab" aria-selected="false">Employee</button></div>
-        <form id="login-form" class="auth-form"><label class="field">Work email<input id="login-email" name="email" type="email" required autocomplete="email" placeholder="you@business.com"></label><label class="field">Password<input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="Enter your password"></label><div class="auth-row"><label class="remember"><input type="checkbox"> Remember me</label><a href="#" id="forgot-password">Forgot password?</a></div><button class="btn btn-primary auth-submit" type="submit">Sign in as Admin</button></form>
+        <div class="auth-heading">
+          <p class="eyebrow">Rental operations</p>
+          <h1 id="auth-title">Welcome back</h1>
+          <p>Sign in to manage your rental workspace.</p>
+        </div>
+        <div class="role-switch" role="tablist" aria-label="Choose account type">
+          <button
+            class="role-option active"
+            type="button"
+            data-role="admin"
+            role="tab"
+            aria-selected="true"
+          >
+            Admin</button
+          ><button
+            class="role-option"
+            type="button"
+            data-role="employee"
+            role="tab"
+            aria-selected="false"
+          >
+            Employee
+          </button>
+        </div>
+        <form id="login-form" class="auth-form">
+          <label class="field"
+            >Work email<input
+              id="login-email"
+              name="email"
+              type="email"
+              required
+              autocomplete="email"
+              placeholder="you@business.com" /></label
+          ><label class="field"
+            >Password<input
+              id="login-password"
+              name="password"
+              type="password"
+              required
+              autocomplete="current-password"
+              placeholder="Enter your password"
+          /></label>
+          <div class="auth-row">
+            <label class="remember"
+              ><input id="show-password" type="checkbox" /> Show password</label
+            ><a href="#" id="forgot-password">Forgot password?</a>
+          </div>
+          <button class="btn btn-primary auth-submit" type="submit">Sign in as Admin</button>
+        </form>
         <p class="auth-note">Your workspace data stays protected by your account permissions.</p>
-      </div><p class="auth-footer">© 2026 RentReady · Built for rental teams</p>
+      </div>
+      <p class="auth-footer">© 2026 RentReady · Built for rental teams</p>
     </section>
-    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+    <aside class="sidebar" id="sidebar" hidden aria-label="Primary navigation">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">R</span><span>RentReady</span>
       </div>
       <nav class="nav-list">
-        <button type="button" class="nav-item active" data-view="dashboard"><span>⌂</span> Dashboard</button>
-        <button type="button" class="nav-item" data-view="equipment"><span>▦</span> Equipment</button>
-        <button type="button" class="nav-item" data-view="bookings"><span>▣</span> Bookings</button>
-        <button type="button" class="nav-item" data-view="calendar"><span>□</span> Calendar</button>
-        <button type="button" class="nav-item" data-view="customers"><span>♙</span> Customers</button>
-        <button type="button" class="nav-item admin-only" data-view="admin" hidden><span>♙</span> Admin panel</button>
-        <button type="button" class="nav-item" data-view="settings"><span>⚙</span> Settings</button>
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <span aria-hidden="true"></span> Dashboard
+        </button>
+        <button type="button" class="nav-item" data-view="equipment">
+          <span aria-hidden="true"></span> Equipment
+        </button>
+        <button type="button" class="nav-item" data-view="bookings">
+          <span aria-hidden="true"></span> Bookings
+        </button>
+        <button type="button" class="nav-item" data-view="calendar">
+          <span aria-hidden="true"></span> Calendar
+        </button>
+        <button type="button" class="nav-item" data-view="customers">
+          <span aria-hidden="true"></span> Customers
+        </button>
+        <button type="button" class="nav-item admin-only" data-view="admin" hidden>
+          <span aria-hidden="true"></span> Admin panel
+        </button>
+        <button type="button" class="nav-item" data-view="settings">
+          <span aria-hidden="true"></span> Settings
+        </button>
       </nav>
       <div class="sidebar-foot">
         <p id="workspace-user">Supabase workspace</p>
-        <small>Cloud data secured by your account.</small>
+        <small><span id="account-role"></span></small>
         <button class="btn btn-ghost full" id="sign-out" hidden>Sign out</button>
       </div>
     </aside>
 
-    <div class="app-shell">
+    <div class="app-shell" hidden>
       <header class="topbar">
         <button
           class="icon-btn menu-btn"
@@ -62,7 +125,6 @@
           <label class="sr-only" for="workspace-switcher">Current business</label>
           <select id="workspace-switcher" class="workspace-switcher" hidden></select>
           <span class="today" id="today-label"></span>
-          <button class="btn btn-primary" data-action="new-booking">+ New booking</button>
         </div>
       </header>
       <main id="main-content" tabindex="-1"></main>
