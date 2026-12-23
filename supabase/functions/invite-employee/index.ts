@@ -24,19 +24,34 @@ Deno.serve(async (req) => {
     if (profile?.role !== 'admin') return reply(403, { error: 'Admin access required' });
     const payload = await req.json();
     const name = String(payload.name ?? '').trim();
-    const email = String(payload.email ?? '')
+    const username = String(payload.username ?? '')
       .trim()
       .toLowerCase();
-    if (!name || name.length > 90 || email.length > 254 || !/^\S+@\S+\.\S+$/.test(email))
-      return reply(400, { error: 'Check name and email' });
-    const { data, error } = await db.auth.admin.generateLink({
-      type: 'invite',
-      email,
-      options: { data: { full_name: name }, redirectTo: 'https://rent-ready-kohl.vercel.app/' }
+    const password = payload.password;
+    if (!name || name.length > 90 || !/^[a-z0-9][a-z0-9_-]{2,31}$/.test(username))
+      return reply(400, { error: 'Check the full name and username.' });
+    if (
+      typeof password !== 'string' ||
+      password.trim().length < 10 ||
+      new TextEncoder().encode(password).length > 72
+    )
+      return reply(400, {
+        error: 'Use at least 10 characters and at most 72 bytes for the password.'
+      });
+    const { error } = await db.auth.admin.createUser({
+      email: username + '@staff.rave.invalid',
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: name }
     });
-    if (error) return reply(400, { error: error.message });
-    return reply(200, { link: data.properties.action_link });
+    if (error)
+      return reply(400, {
+        error: ['email_exists', 'user_already_exists'].includes(error.code ?? '')
+          ? 'Username already taken.'
+          : error.message
+      });
+    return reply(201, { username });
   } catch {
-    return reply(500, { error: 'Could not create the invitation' });
+    return reply(500, { error: 'Could not create the employee' });
   }
 });

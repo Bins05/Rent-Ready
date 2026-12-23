@@ -53,13 +53,15 @@
         </div>
         <form id="login-form" class="auth-form">
           <label class="field"
-            >Work email<input
+            >Username or email<input
               id="login-email"
               name="email"
-              type="email"
+              type="text"
+              autocapitalize="none"
+              spellcheck="false"
               required
-              autocomplete="email"
-              placeholder="you@business.com" /></label
+              autocomplete="username"
+              placeholder="Enter username or email" /></label
           ><label class="field"
             >Password<input
               id="login-password"

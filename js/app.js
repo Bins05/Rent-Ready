@@ -44,6 +44,7 @@ const formatLongDate = (value) =>
 const normalizeBooking = (booking) => ({
   id: booking.id,
   name: booking.event_name,
+  remarks: booking.remarks || '',
   facility: booking.facility || '',
   customer: booking.customer_name,
   customerId: booking.customer_id,
@@ -162,21 +163,45 @@ function equipmentList() {
    )
    .join('')}</ul></section>`;
 }
+const bookingStatuses = ['Pending', 'Confirmed', 'Completed', 'Cancelled'];
+function detailFields(booking) {
+  return `<label class="field">Status<select name="status">${bookingStatuses.map((value) => `<option value="${value.toLowerCase()}" ${value === (booking?.status || 'Pending') ? 'selected' : ''}>${value}</option>`).join('')}</select></label>
+ <label class="field">Remarks (optional)<textarea name="remarks" rows="3" maxlength="1500" placeholder="Setup instructions, special requests or payment notes">${escapeHtml(booking?.remarks || '')}</textarea></label>`;
+}
+function editDetails(booking) {
+  dialog(
+    'Edit booking',
+    `<strong>${escapeHtml(booking.name)} · ${booking.date}</strong>${detailFields(booking)}`,
+    'Save changes',
+    async (v) => {
+      const { error } = await supabase
+        .from('bookings')
+        .update({ status: v.status, remarks: v.remarks.trim() })
+        .eq('id', booking.id)
+        .eq('status', booking.status.toLowerCase())
+        .eq('remarks', booking.remarks)
+        .select('id')
+        .single();
+      if (error) throw error;
+      return 'Booking updated';
+    }
+  );
+}
 function listView(type) {
   if (type === 'equipment') return equipmentList();
-  const options = ['Confirmed', 'Pending', 'Completed', 'Cancelled'];
+  const options = bookingStatuses;
   const rows = state.bookings
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small></td>
+ <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small>${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}</td><td>${peso(i.total)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
- <td><button class="btn btn-danger btn-ghost" data-delete-booking="${i.id}">Delete</button></td></tr>`
+ <td><button class="btn btn-ghost" data-details="${i.id}">Edit</button> <button class="btn btn-danger btn-ghost" data-delete-booking="${i.id}">Delete</button></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Change a facility or status directly in the list.</p></div>
+  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">Change status in the list or select Edit to update remarks.</p></div>
  <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events or customers…" aria-label="Search bookings">
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events, customers or remarks…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
@@ -285,11 +310,11 @@ function adminPanel() {
                 .join('')
                 .slice(0, 2)
                 .toUpperCase()
-            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(employee.email)}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><button class="btn btn-danger btn-ghost" data-delete-employee="${employee.id}">Delete</button></div>`
+            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(accountLabel(employee.email))}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><button class="btn btn-danger btn-ghost" data-delete-employee="${employee.id}">Delete</button></div>`
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><p class="eyebrow">Workspace administration</p><h2>Admin panel</h2><p class="muted">Manage access and keep your rental team aligned.</p></div><button class="btn btn-primary" data-action="invite-staff">+ Invite staff</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deleting a directory entry leaves its sign-in account active.</p>`;
+  return `<div class="page-intro"><div><p class="eyebrow">Workspace administration</p><h2>Admin panel</h2><p class="muted">Manage access and keep your rental team aligned.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deleting a directory entry leaves its sign-in account active.</p>`;
 }
 
 async function loadCloudData() {
@@ -327,7 +352,7 @@ async function showApp() {
   $('.app-shell').hidden = false;
   $('.admin-only').hidden = state.role !== 'admin';
   $('#sign-out').hidden = false;
-  $('#workspace-user').textContent = state.user?.email || 'Maybunga Rainforest Park';
+  $('#workspace-user').textContent = accountLabel(state.user?.email) || 'Maybunga Rainforest Park';
   await loadCloudData();
   render();
 }
@@ -369,11 +394,13 @@ function openBooking() {
  <label class="field">Customer email<input name="customerEmail" type="email"></label>
  <label class="field">Customer phone<input name="customerPhone" type="tel"></label></fieldset>
  <label class="field">Event date<input name="date" type="date" required></label>
- <label class="field">Estimated total (₱)<input name="total" type="number" min="0" step="0.01" required></label>`,
+ <label class="field">Estimated total (₱)<input name="total" type="number" min="0" step="0.01" required></label>${detailFields()}`,
     'Create booking',
     async (v) => {
       if (!facilities.includes(v.facility)) throw Error('Select a facility.');
-      const { error } = await supabase.rpc('create_booking', {
+      const { error } = await supabase.rpc('book_with_details', {
+        p_status: v.status,
+        p_remarks: v.remarks.trim(),
         p_customer_id: v.customerId || null,
         p_name: v.customer || '',
         p_email: v.customerEmail || '',
@@ -433,8 +460,7 @@ function dialog(title, fields, button, save) {
       const message = await save(values);
       if (!state.user || !modal.contains(form) || !modal.open) return;
       modal.close();
-      if (message.kind === 'staff-invitation') showInvite(message);
-      else showToast(message);
+      showToast(message);
       await loadCloudData();
       render();
     } catch (error) {
@@ -445,6 +471,9 @@ function dialog(title, fields, button, save) {
       modal.oncancel = null;
       form.querySelector('[data-close-dialog]').disabled = false;
     }
+  };
+  modal.onclose = () => {
+    for (const input of form.querySelectorAll('input[type=password]')) input.value = '';
   };
   modal.showModal();
 }
@@ -470,62 +499,38 @@ function openEquipment(item, preset = '') {
     }
   );
 }
-function inviteStaff() {
+const staffDomain = '@staff.rave.invalid';
+function accountLabel(email) {
+  return email?.endsWith(staffDomain) ? email.slice(0, -staffDomain.length) : email;
+}
+function addEmployee() {
   if (state.role !== 'admin') return;
   dialog(
-    'Invite staff',
-    `<p class="muted">Create an employee account and copy a private link to send to them. No email is sent automatically.</p>
- <label class="field">Full name<input name="name" required maxlength="90"></label>
- <label class="field">Work email<input name="email" type="email" required></label>`,
-    'Create invite link',
+    'Add employee',
+    `<label class="field">Full name<input name="name" required maxlength="90"></label>
+ <label class="field">Username<input name="username" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{2,31}" autocomplete="off" autocapitalize="none" maxlength="32"><small>3–32 letters, numbers, underscores or hyphens. Start with a letter or number.</small></label>
+ <label class="field">Password<input name="password" type="password" autocomplete="new-password" required minlength="10" placeholder="At least 10 characters"></label>
+ <label class="field">Confirm password<input name="repeat" type="password" autocomplete="new-password" required minlength="10"></label>
+ <p class="muted">Share the password privately. The employee can change it in Settings.</p>`,
+    'Create account',
     async (v) => {
-      if (state.employees.some((e) => e.email.toLowerCase() === v.email.toLowerCase()))
-        throw Error(
-          'This person is already on the team. They can use Forgot password to regain access.'
-        );
+      if (v.password !== v.repeat) throw Error('Passwords do not match.');
       const { data, error } = await supabase.functions.invoke('invite-employee', {
-        body: { name: v.name, email: v.email }
+        body: { name: v.name, username: v.username.toLowerCase(), password: v.password }
       });
       if (error) {
         const detail = await error.context?.json?.().catch(() => null);
         throw Error(detail?.error || detail?.message || error.message);
       }
-      if (typeof data?.link !== 'string' || !data.link.startsWith('https://'))
-        throw Error('Invitation unavailable.');
-      return { kind: 'staff-invitation', link: data.link, email: v.email };
+      if (!data?.username) throw Error('Account creation could not be verified.');
+      return 'Employee account created for ' + data.username;
     }
   );
-}
-function showInvite({ link, email }) {
-  const modal = $('#app-dialog');
-  modal.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">Employee invitation ready</h2></div>
- <div class="dialog-form"><p>Copy this one-time link before closing. Share it privately with ${escapeHtml(email)} only. Anyone with this link can sign in as this employee.</p>
- <label class="field">Private link<input readonly id="invite-link"></label>
- <p class="muted">Ask them to open it and choose Set password in Settings.</p>
- <div class="dialog-actions"><button class="btn btn-secondary" data-close-dialog>Close</button><button id="copy-link" class="btn btn-primary">Copy link</button></div></div>`;
-  const input = $('#invite-link');
-  input.value = link;
-  $('#copy-link').onclick = async (event) => {
-    const btn = event.currentTarget;
-    try {
-      await navigator.clipboard.writeText(input.value);
-      btn.textContent = 'Copied';
-    } catch {
-      input.select();
-      btn.textContent = 'Copy selected text manually';
-    }
-  };
-  modal.addEventListener('close', function clear() {
-    if (modal.open) return;
-    input.value = '';
-    modal.removeEventListener('close', clear);
-  });
-  modal.showModal();
 }
 function settings() {
   return `<section class="panel preferences"><div class="panel-head"><h2>My account</h2></div>
  <div class="setting"><div><strong>Display name</strong><small>${escapeHtml(state.user.user_metadata?.full_name || 'Set your name')}</small></div><button class="btn btn-secondary" id="rename">Edit name</button></div>
- <div class="setting"><div><strong>${escapeHtml(state.user.email)}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
+ <div class="setting"><div><strong>${escapeHtml(accountLabel(state.user.email))}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
  <div class="setting"><div><strong>Password</strong><small>Set your first password or update it here.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
  <label class="setting switch"><div><strong>Dark mode</strong><small>Use a darker theme for Maybunga Rainforest Park.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
 }
@@ -659,6 +664,8 @@ document.addEventListener('change', async (event) => {
 document.addEventListener('click', async (event) => {
   if (state.view === 'bookings' && event.target.closest('[data-action="new-booking"]'))
     openBooking();
+  const details = event.target.closest('[data-details]');
+  if (details) editDetails(state.bookings.find((b) => b.id === details.dataset.details));
   const basic = event.target.closest('[data-basic]');
   if (basic) openEquipment(null, basic.dataset.basic);
   const facility = event.target.closest('[data-facility-id]');
@@ -666,7 +673,7 @@ document.addEventListener('click', async (event) => {
   if (event.target.closest('[data-action="new-equipment"]')) openEquipment();
   if (event.target.closest('[data-action="new-customer"]')) openCustomer();
   if (event.target.closest('[data-close-dialog]')) $('#app-dialog').close();
-  if (event.target.closest('[data-action="invite-staff"]')) inviteStaff();
+  if (event.target.closest('[data-action="add-employee"]')) addEmployee();
   if (event.target.closest('[data-action="retry"]')) {
     await loadCloudData();
     render();
@@ -747,7 +754,8 @@ document.querySelectorAll('.role-option').forEach(
 $('#login-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
-  const email = String(form.get('email') || '').trim();
+  const login = String(form.get('email') || '').trim();
+  const email = login.includes('@') ? login : login.toLowerCase() + staffDomain;
   const password = String(form.get('password') || '');
   if (!supabase) {
     showToast('Add Supabase environment variables to enable sign in');
@@ -777,8 +785,10 @@ $('#forgot-password').onclick = async (event) => {
     return;
   }
   const email = $('#login-email').value.trim();
-  if (!email) {
-    showToast('Enter your work email first');
+  if (!email.includes('@') || email.toLowerCase().endsWith(staffDomain)) {
+    showToast(
+      'Email reset requires a real email address. For username accounts, contact your administrator.'
+    );
     return;
   }
   const { error } = await supabase.auth.resetPasswordForEmail(email, {

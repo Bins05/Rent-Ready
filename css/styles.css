@@ -1534,3 +1534,34 @@ tbody tr:last-child td {
   min-width: 0;
   max-width: 100%;
 }
+.field textarea {
+  resize: vertical;
+  min-height: 84px;
+  font:
+    400 16px/1.45 'DM Sans',
+    sans-serif;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.field textarea:focus-visible {
+  outline: 2px solid var(--brand);
+}
+td .remarks {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 32ch;
+  margin-top: 6px;
+  border-left: 2px solid var(--brand);
+  padding-left: 8px;
+}
+td:last-child {
+  white-space: normal;
+}
+.status-editor {
+  min-width: 112px;
+}
