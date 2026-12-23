@@ -133,7 +133,17 @@ function dashboard() {
  }</div></section></div>`;
 }
 
-const facilities = ['Gym', 'Pool Area', 'Zoo', 'Event Place'];
+const facilities = [
+  'Rizal Pavilion',
+  'Senior Citizen Park',
+  'Amphitheater',
+  'Boating Lagoon',
+  'Cardio Area',
+  'Pet Park',
+  'Heritage Park',
+  'New Kiddie Pool',
+  'Round Pool'
+];
 const basics = ['Tables', 'Chairs'];
 function facilityOptions(selected) {
   return facilities
@@ -562,7 +572,7 @@ function openBooking() {
   dialog(
     'New booking',
     `${facilityField()}
- <label class="field">Event name<input name="name" required placeholder="e.g. Basketball tournament"></label>
+ <label class="field">Event name<input name="name" required placeholder="e.g. Community gathering"></label>
  <label class="field">Customer<select name="customerId"><option value="">New customer</option>${state.customers.map((c) => `<option value="${c.id}">${escapeHtml([c.name, c.email, c.phone].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>
  <fieldset class="new-contact"><label class="field">Customer name<input name="customer" required></label>
  <label class="field">Customer email<input name="customerEmail" type="email"></label>
