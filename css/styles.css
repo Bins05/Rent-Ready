@@ -2404,3 +2404,18 @@ main .btn:disabled {
     margin: 0;
   }
 }
+
+.activity-search {
+  width: 100%;
+}
+.history-changes {
+  display: grid;
+  gap: 4px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.preview .history-changes {
+  margin-top: 4px;
+  color: var(--ink);
+}

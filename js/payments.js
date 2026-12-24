@@ -1,3 +1,6 @@
+const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+export const peso = (value) => currency.format(value);
+
 function cents(value) {
   if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw Error('Enter pesos with up to two decimal places.');
   const [pesos, fraction = ''] = value.split('.');

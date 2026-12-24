@@ -12,7 +12,8 @@ import {
   period,
   reportData
 } from './operations.js';
-import { paymentAmounts } from './payments.js';
+import { paymentAmounts, peso } from './payments.js';
+import { historyLines } from './history.js';
 import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -38,8 +39,6 @@ const state = {
   failed: []
 };
 
-const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
-const peso = (value) => currency.format(value);
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) =>
   String(value ?? '').replace(
@@ -1440,22 +1439,10 @@ function paymentsView() {
     '<p id="no-results" class="empty" hidden>No matching payments.</p>'
   );
 }
-function historyText(old, row) {
-  if (!old || !row) return '';
-  return Object.keys(row)
-    .filter(
-      (k) =>
-        !['revision', 'updated_at'].includes(k) && JSON.stringify(row[k]) !== JSON.stringify(old[k])
-    )
-    .map(
-      (k) =>
-        k.replaceAll('_', ' ') +
-        ' · ' +
-        String(typeof old[k] === 'object' ? JSON.stringify(old[k]) : old[k]) +
-        ' → ' +
-        String(typeof row[k] === 'object' ? JSON.stringify(row[k]) : row[k])
-    )
-    .join(' / ');
+function historyDetails(before, after) {
+  const lines = historyLines(before, after, state.equipment);
+  if (!lines.length) return '—';
+  return `<span class="history-changes">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</span>`;
 }
 async function info(b) {
   const data = await runOp(supabase.rpc('booking_history', { bid: b.id }));
@@ -1483,7 +1470,7 @@ async function info(b) {
  ${gear && !b.returned && !b.archived ? action('return', 'Mark returned', b.id) : ''}
  ${['Completed', 'Cancelled'].includes(b.status) ? action('archive', b.archived ? 'Restore' : 'Archive', b.id) : ''}
  ${b.archived && admin() && !ledger(b.id).length ? deleteButton('booking', b) : ''}</div>
- <p>${esc(b.remarks)}</p><h3>Booking history</h3>${data.map((h) => `<p>${timestamp(h.moment)} · ${esc(h.staff_name)} · ${h.operation}<br><small>${esc(historyText(h.old_value, h.new_value))}</small></p>`).join('') || '<p>Predates activity tracking</p>'}`
+ <p>${esc(b.remarks)}</p><h3>Booking history</h3>${data.map((h) => `<p>${timestamp(h.moment)} · ${esc(h.staff_name || 'System')} · ${esc(h.operation)}<small>${historyDetails(h.old_value, h.new_value)}</small></p>`).join('') || '<p>Predates activity tracking</p>'}`
   );
 }
 
@@ -1658,24 +1645,25 @@ function blockDates() {
 function activityPage() {
   return (
     pageIntro('Staff activity', 'Changes are recorded automatically in Manila time.') +
-    '<input class="search" id="table-search" placeholder="Find a staff member or change" aria-label="Search activity">' +
+    '<input class="search activity-search" id="table-search" placeholder="Search staff or changes" aria-label="Search activity">' +
     grid(
       ['When', 'Staff', 'Action', 'Record', 'Changes'],
       state.activity.map((x) => {
-        const row = x.after_data || x.before_data;
+        const row = x.after_data ?? x.before_data ?? {};
         return [
           timestamp(x.at_time),
           esc(x.staff || 'System'),
-          x.action + ' · ' + x.entity,
+          esc(x.action) + ' · ' + esc(x.entity),
           esc(
             row.reference ||
               getBooking(row.booking)?.reference ||
               row.name ||
               row.full_name ||
               row.facility ||
-              x.subject
+              x.subject ||
+              '—'
           ),
-          esc(historyText(x.before_data, x.after_data) || row.event_name || row.kind || '—')
+          historyDetails(x.before_data, x.after_data)
         ];
       })
     )
