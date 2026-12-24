@@ -9,6 +9,7 @@ import {
   reserved,
   total,
   paymentState,
+  dashboardBookings,
   period,
   reportData
 } from './operations.js';
@@ -136,13 +137,10 @@ function metric(title, value, note, view) {
 }
 function dashboard() {
   const today = parkToday();
-  const upcoming = state.bookings.filter(
-    (b) => b.rawDate >= today && ['Pending', 'Confirmed'].includes(b.status)
-  );
+  const { current, valueCents } = dashboardBookings(state.bookings, state.customers);
+  const valueAvailable = !state.failed.some((name) => name === 'bookings' || name === 'customers');
+  const upcoming = current.filter((b) => b.rawDate >= today && active(b));
   const pending = upcoming.filter((b) => b.status === 'Pending').length;
-  const bookingValue = state.bookings
-    .filter((b) => ['Confirmed', 'Completed'].includes(b.status))
-    .reduce((sum, b) => sum + b.total, 0);
   const low = state.equipment
     .map((i) => ({ ...i, stock: capacityLeft(i, today) }))
     .filter((i) => i.stock <= 2)
@@ -153,7 +151,7 @@ function dashboard() {
   return `<div class="page-intro park-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div><img class="pasig-banner" src="/pasig.png" width="360" height="133" alt="Lungsod ng Pasig — Umaagos ang Pag-asa"></div>
  <section class="stats-grid" aria-label="Rental overview">
  ${metric('Upcoming bookings', upcoming.length, 'From today onward', 'bookings')}
- ${admin() ? metric('Booking value', peso(bookingValue), 'Confirmed and completed', 'bookings') : metric('Pending', pending, 'Awaiting confirmation', 'bookings')}
+ ${admin() ? metric('Booking value', valueAvailable ? amount(valueCents) : '—', valueAvailable ? 'Confirmed & completed with linked customers' : 'Refresh to load records', 'bookings') : metric('Pending', pending, 'Awaiting confirmation', 'bookings')}
  ${metric('Equipment', state.equipment.length, low.length + ' low or out of stock', 'equipment')}
  ${metric('Customers', state.customers.length, 'Customer directory', 'customers')}
  </section>
@@ -171,7 +169,7 @@ function dashboard() {
    '<div class="empty">' +
      (state.equipment.length ? 'All items have more than two units.' : 'No equipment yet.') +
      '</div>'
- }</div></section></div>${scheduleExtra()}`;
+ }</div></section></div>${scheduleExtra(current, today)}`;
 }
 
 const facilities = [
@@ -235,7 +233,7 @@ function listView(type) {
     .filter((b) => b.archived === archive)
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i, true)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
@@ -1103,9 +1101,17 @@ document.addEventListener('click', async (event) => {
 
   const deleteCustomer = event.target.closest('[data-delete-customer]');
   if (deleteCustomer) {
-    if (!window.confirm('Delete this customer record? Existing bookings will remain.')) return;
+    const customerId = deleteCustomer.dataset.deleteCustomer;
+    const customer = state.customers.find((c) => c.id === customerId);
+    if (!admin() || !customer) return;
+    if (
+      !window.confirm(
+        `Delete ${customer.name} from the directory? Their bookings will no longer count toward Booking value. Reservations and receipts will remain.`
+      )
+    )
+      return;
     const { error } = await supabase.rpc('delete_customer', {
-      p_customer_id: deleteCustomer.dataset.deleteCustomer
+      p_customer_id: customerId
     });
     if (error) {
       showToast(error.message);
@@ -1501,11 +1507,11 @@ function reportsView() {
  )}</div>`
   );
 }
-function bookingAlerts() {
-  return state.bookings.filter(
+function bookingAlerts(current, today) {
+  return current.filter(
     (b) =>
       active(b) &&
-      b.rawDate >= parkToday() &&
+      b.rawDate >= today &&
       b.totalCents > 0 &&
       (b.paidCents === null || b.paidCents < b.totalCents)
   );
@@ -1520,15 +1526,14 @@ function availability(date) {
     })
     .join('')}</div>`;
 }
-function scheduleExtra() {
-  const today = parkToday(),
-    month = today.slice(0, 7),
-    day = onDay(today).filter(active);
+function scheduleExtra(current, today) {
+  const month = today.slice(0, 7);
+  const day = current.filter((b) => b.rawDate === today && active(b));
   const collections = state.receipts.filter((r) => localDate(r.recorded) === today);
   const popular = facilities
     .map((f) => [
       f,
-      state.bookings.filter(
+      current.filter(
         (b) => b.rawDate.startsWith(month) && b.facility === f && b.status !== 'Cancelled'
       ).length
     ])
@@ -1537,7 +1542,7 @@ function scheduleExtra() {
   const series = months.map((m) =>
     total(state.receipts.filter((r) => localDate(r.recorded).startsWith(m)))
   );
-  const outstanding = state.bookings.filter(
+  const outstanding = current.filter(
     (b) => b.status !== 'Cancelled' && b.paidCents !== null && b.paidCents < b.totalCents
   );
   const free = facilities.filter(
@@ -1554,13 +1559,13 @@ function scheduleExtra() {
   return `<div class="kpis"><div><small>Today’s events</small><strong>${day.length}</strong></div><div><small>Unreserved today</small><strong>${free} / ${facilities.length}</strong></div>
  ${admin() ? `<div><small>Net collected today</small><strong>${amount(total(collections))}</strong></div><div><small>Known balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong></div>` : ''}</div>
  <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
- <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts())}</section></div>
+ <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts(current, today))}</section></div>
  <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2>${months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('')}</section>` : ''}
  <section class="panel block"><h2>Most booked this month</h2>${popular
    .slice(0, 4)
    .map(([name, n]) => `<div class="line">${name}<strong>${n}</strong></div>`)
    .join('')}</section></div>
- <section class="panel block"><h2>Recent booking updates</h2>${lines([...state.bookings].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`;
+ <section class="panel block"><h2>Recent booking updates</h2>${lines([...current].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`;
 }
 function venuePage() {
   return (

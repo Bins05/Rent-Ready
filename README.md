@@ -4,6 +4,7 @@
 
 ## Daily operations
 
+- **Booking value** includes confirmed and completed bookings linked to customers in the directory. Archiving a booking or deleting its customer removes it from this total. Deleting a contact keeps the reservation, equipment allocation, and receipts. Collections reflect actual payments and refunds.
 - In **Bookings**, select **New booking**. Choose a customer or enter a new contact, then add a facility, date, time, guests, equipment, and remarks. Use the booking reference to find, reschedule, or print it.
 - **Calendar** has month, week, and day views. Pending and confirmed bookings reserve time and equipment. Back-to-back time slots are allowed. Older date-only reservations block the entire day until edited.
 - In **Facilities**, administrators can set a standard price, guest limit per reservation, and exclusive or shared use. All nine facilities start as exclusive. Prices and guest limits are initially blank. Block dates for one facility or the whole park.

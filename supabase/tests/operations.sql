@@ -48,6 +48,12 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; begin
   perform public.save_park_booking(p||jsonb_build_object('reservation',10,'token',gen_random_uuid()));
   raise exception 'deposit without paid amount';
  exception when others then if sqlerrm not like 'Check payments%' then raise;end if;end;
+ -- Removing the directory entry must not delete the paid reservation or its ledger.
+ perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'archived',true));
+ perform public.delete_customer((select customer_id from public.bookings where id=b));
+ if not exists(select from public.bookings where id=b and archived and customer_id is null and paid_cents=10000)
+    or (select sum(amount) from public.receipts where booking=b) is distinct from 10000
+ then raise exception 'deleted customer changed booking or receipt history';end if;
  perform public.staff_state(e,false);
  perform set_config('request.jwt.claim.sub',e::text,true);
  if public.park_member() or exists(select from public.bookings) then raise exception 'access remained';end if;

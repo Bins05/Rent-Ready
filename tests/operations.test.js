@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reserved, period, paymentState, localDate, reportData } from '../js/operations.js';
+import {
+  dashboardBookings,
+  reserved,
+  period,
+  paymentState,
+  localDate,
+  reportData
+} from '../js/operations.js';
 test('availability uses the peak quantity, excluding released and adjacent slots', () => {
   const event = (start, end, status = 'Confirmed') => ({ start, end, status, gear: { chair: 4 } });
   const rows = [
@@ -79,4 +86,48 @@ test('reports distinguish missing payments from confirmed zero receipts', () => 
   const [, unverified, unpaid] = reportData('Outstanding', date, date, state);
   assert.deepEqual(unverified.slice(-2), ['Not recorded', 'Not recorded']);
   assert.deepEqual(unpaid.slice(-2), [0, 125]);
+});
+
+test('dashboard value counts only current, linked, confirmed or completed bookings in centavos', () => {
+  const customer = { id: 'a' };
+  const confirmed = { customerId: 'a', status: 'Confirmed', totalCents: 10001 };
+  const completed = { ...confirmed, status: 'Completed', totalCents: 20002 };
+  const rows = [
+    confirmed,
+    completed,
+    { ...confirmed, status: 'Pending' },
+    { ...confirmed, status: 'Cancelled' },
+    { ...completed, archived: true },
+    { ...completed, customerId: null },
+    { ...completed, customerId: 'gone' }
+  ];
+  assert.equal(dashboardBookings(rows, [customer]).valueCents, 30003);
+  assert.equal(dashboardBookings(rows, []).valueCents, 0);
+  assert.equal(dashboardBookings([], [customer]).valueCents, 0);
+});
+
+test('deleting a customer keeps the reservation and receipts while archiving hides the booking', () => {
+  const date = '2026-12-24';
+  const booking = {
+    id: 'b',
+    reference: 'MRP-1',
+    customerId: null,
+    rawDate: date,
+    status: 'Confirmed',
+    totalCents: 1000000
+  };
+  const receipts = [{ booking: 'b', recorded: '2026-12-24T01:00:00Z', amount: 1000000 }];
+  const result = dashboardBookings([booking], []);
+  assert.equal(result.valueCents, 0);
+  assert.deepEqual(result.current, [booking]);
+  const archived = { ...booking, status: 'Completed', archived: true };
+  assert.deepEqual(dashboardBookings([archived], []), { current: [], valueCents: 0 });
+  const report = reportData('Collections', date, date, {
+    bookings: [archived],
+    receipts,
+    employees: []
+  });
+  assert.equal(report.at(-1).at(-1), 10000);
+  const restored = { ...archived, archived: false, customerId: 'c' };
+  assert.equal(dashboardBookings([restored], [{ id: 'c' }]).valueCents, 1000000);
 });

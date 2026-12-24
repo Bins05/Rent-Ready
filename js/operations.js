@@ -12,6 +12,19 @@ export const shift = (day, n) =>
   new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 export const weekStart = (day) => shift(day, -new Date(day).getUTCDay());
 export const active = (b) => !b.archived && ['Pending', 'Confirmed'].includes(b.status);
+
+// Deleting a contact clears customer_id without cancelling the reservation.
+// Keep those bookings on the schedule, but exclude them from customer value.
+export function dashboardBookings(bookings, customers) {
+  const current = bookings.filter((b) => !b.archived);
+  const ids = new Set(customers.map((customer) => customer.id));
+  const valueCents = current.reduce((sum, b) => {
+    if (!b.customerId || !ids.has(b.customerId)) return sum;
+    return b.status === 'Confirmed' || b.status === 'Completed' ? sum + b.totalCents : sum;
+  }, 0);
+  return { current, valueCents };
+}
+
 export const slot = (b) =>
   b.start === '00:00' && b.end === '24:00' ? 'All day' : b.start + ' – ' + b.end;
 export const overlaps = (a, b) => a.start < b.end && a.end > b.start;
