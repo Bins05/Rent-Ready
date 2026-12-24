@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { reserved, period, paymentState, localDate, reportData } from '../js/operations.js';
+test('availability uses the peak quantity, excluding released and adjacent slots', () => {
+  const event = (start, end, status = 'Confirmed') => ({ start, end, status, gear: { chair: 4 } });
+  const rows = [
+    event('08:00', '10:00'),
+    event('10:00', '12:00'),
+    event('09:00', '11:00'),
+    event('08:00', '14:00', 'Cancelled'),
+    { ...event('08:00', '14:00'), returned: true }
+  ];
+  assert.equal(reserved(rows, 'chair'), 8);
+  assert.equal(reserved(rows, 'chair', '12:00', '13:00'), 0);
+});
+test('Manila dates and net collections exclude undated balances', () => {
+  assert.equal(localDate('2026-01-01T16:00:00Z'), '2026-01-02');
+  assert.equal(period('2028-02-04', 'Month').end, '2028-02-29');
+  assert.equal(paymentState({ paidCents: 0, totalCents: 500 }, [{ amount: -500 }]), 'Refunded');
+  const receipts = [
+    { amount: 500 },
+    ...[300, -100].map((amount) => ({ recorded: '2026-01-01T16:00:00Z', amount }))
+  ];
+  assert.equal(
+    reportData('Collections', '2026-01-02', '2026-01-02', { bookings: [], employees: [], receipts })
+      .at(-1)
+      .at(-1),
+    2
+  );
+});
+
+test('staff totals separate refunds and reconcile to the collections report', () => {
+  const state = {
+    bookings: [],
+    employees: [
+      { userId: 'a', name: 'Sam' },
+      { userId: 'b', name: 'Kim' }
+    ],
+    receipts: [
+      { actor: 'a', amount: 1050 },
+      { actor: 'b', amount: 3500 },
+      { actor: 'a', amount: -450 }
+    ].map((r) => ({ ...r, recorded: '2026-12-24T05:00:00Z' }))
+  };
+  const report = (kind) => reportData(kind, '2026-12-24', '2026-12-24', state);
+  const rows = report('Staff transactions');
+  assert.deepEqual(rows[1], ['Sam', 2, 10.5, 4.5, 6]);
+  assert.deepEqual(rows[2], ['Kim', 1, 35, 0, 35]);
+  assert.equal(rows.at(-1).at(-1), report('Collections').at(-1).at(-1));
+});

@@ -1,0 +1,166 @@
+export const localDate = (stamp) =>
+  stamp ? new Date(stamp).toLocaleDateString('sv-SE', { timeZone: 'Asia/Manila' }) : '';
+export const timestamp = (stamp) =>
+  stamp
+    ? new Date(stamp).toLocaleString('en-PH', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Manila'
+      })
+    : 'Opening balance';
+export const shift = (day, n) =>
+  new Date(Date.parse(day + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+export const weekStart = (day) => shift(day, -new Date(day).getUTCDay());
+export const active = (b) => !b.archived && ['Pending', 'Confirmed'].includes(b.status);
+export const slot = (b) =>
+  b.start === '00:00' && b.end === '24:00' ? 'All day' : b.start + ' – ' + b.end;
+export const overlaps = (a, b) => a.start < b.end && a.end > b.start;
+export function reserved(rows, id, start = '00:00', end = '24:00') {
+  const busy = rows.filter(
+    (b) => active(b) && !b.returned && b.gear[id] && overlaps(b, { start, end })
+  );
+  return Math.max(
+    0,
+    ...busy.map((b) =>
+      busy.reduce((n, r) => n + (r.start <= b.start && r.end > b.start ? r.gear[id] : 0), 0)
+    )
+  );
+}
+export const total = (rows) => rows.reduce((n, r) => n + r.amount, 0);
+export function paymentState(b, rows) {
+  if (b.paidCents === null) return 'Unknown';
+  if (b.paidCents === 0 && rows.some((r) => r.amount < 0)) return 'Refunded';
+  if (b.paidCents === b.totalCents) return 'Fully paid';
+  return b.paidCents ? 'Partial' : 'Unpaid';
+}
+export function period(day, mode) {
+  const start =
+    mode === 'Week'
+      ? weekStart(day)
+      : mode === 'Month'
+        ? day.slice(0, 7) + '-01'
+        : mode === 'Year'
+          ? day.slice(0, 4) + '-01-01'
+          : day;
+  const end =
+    mode === 'Week'
+      ? shift(start, 6)
+      : mode === 'Month'
+        ? new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7), 0)).toISOString().slice(0, 10)
+        : mode === 'Year'
+          ? day.slice(0, 4) + '-12-31'
+          : day;
+  return { start, end };
+}
+export function reportData(kind, start, end, state) {
+  const inside = (d) => d >= start && d <= end;
+  const rows = state.bookings.filter((b) => inside(b.rawDate));
+  const receipts = state.receipts.filter((r) => inside(localDate(r.recorded)));
+  const ref = (id) => state.bookings.find((b) => b.id === id)?.reference || '';
+  const employee = (id) => state.employees.find((e) => e.userId === id)?.name || 'Former staff';
+  if (kind === 'Staff transactions') {
+    const byStaff = new Map();
+    for (const receipt of receipts) {
+      if (!byStaff.has(receipt.actor)) byStaff.set(receipt.actor, []);
+      byStaff.get(receipt.actor).push(receipt);
+    }
+    const summary = (name, entries) => [
+      name,
+      entries.length,
+      total(entries.filter((r) => r.amount > 0)) / 100,
+      -total(entries.filter((r) => r.amount < 0)) / 100 || 0,
+      total(entries) / 100
+    ];
+    return [
+      ['Staff', 'Transactions', 'Collected PHP', 'Refunded PHP', 'Net PHP'],
+      ...Array.from(byStaff, ([id, entries]) => summary(employee(id), entries)),
+      summary('All staff', receipts)
+    ];
+  }
+  if (kind === 'Collections')
+    return [
+      ['Recorded', 'Reference', 'Facility', 'Staff', 'Type', 'OR', 'Method', 'PHP'],
+      ...receipts.map((r) => [
+        timestamp(r.recorded),
+        ref(r.booking),
+        r.facility,
+        employee(r.actor),
+        r.kind,
+        r.receipt || '',
+        r.method,
+        r.amount / 100
+      ]),
+      ['Net collections', '', '', '', '', '', '', total(receipts) / 100]
+    ];
+  if (kind === 'Facilities')
+    return [
+      ['Facility', 'Events', 'Guests', 'Net collected (PHP)'],
+      ...[
+        ...new Set([
+          ...state.venues.map((v) => v.name),
+          ...rows.map((b) => b.facility),
+          ...receipts.map((r) => r.facility)
+        ])
+      ].map((f) => {
+        const at = rows.filter((b) => b.facility === f && b.status !== 'Cancelled');
+        return [
+          f || 'Unspecified',
+          at.length,
+          at.reduce((n, b) => n + (b.guests || 0), 0),
+          total(receipts.filter((r) => r.facility === f)) / 100
+        ];
+      })
+    ];
+  if (kind === 'Equipment')
+    return [
+      ['Equipment', 'Bookings', 'Units assigned', 'Damaged now', 'Missing now'],
+      ...state.equipment.map((i) => {
+        const used = rows.filter((b) => b.gear[i.id] && b.status !== 'Cancelled');
+        return [
+          i.name,
+          used.length,
+          used.reduce((n, b) => n + b.gear[i.id], 0),
+          i.damaged,
+          i.missing
+        ];
+      })
+    ];
+  const results = rows.filter((b) =>
+    kind === 'Cancelled'
+      ? b.status === 'Cancelled'
+      : kind === 'Outstanding'
+        ? b.status !== 'Cancelled' && (b.paidCents === null || b.paidCents < b.totalCents)
+        : true
+  );
+  const finance = state.role === 'admin' && kind !== 'Cancelled';
+  return [
+    [
+      'Reference',
+      'Date',
+      'Time',
+      'Facility',
+      'Customer',
+      'Status',
+      ...(finance ? ['Total PHP', 'Paid PHP', 'Due PHP'] : [])
+    ],
+    ...results.map((b) => [
+      b.reference,
+      b.rawDate,
+      slot(b),
+      b.facility,
+      b.customer,
+      b.status,
+      ...(finance
+        ? [
+            b.total,
+            b.paidCents === null ? 'Unknown' : b.paidCents / 100,
+            b.status === 'Cancelled'
+              ? '-'
+              : b.paidCents === null
+                ? 'Unknown'
+                : (b.totalCents - b.paidCents) / 100
+          ]
+        : [])
+    ])
+  ];
+}

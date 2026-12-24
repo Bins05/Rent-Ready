@@ -1988,3 +1988,455 @@ td .receipt {
     text-align: left;
   }
 }
+/* Park operations */
+.sidebar {
+  padding: 18px 14px 12px;
+  overflow-y: auto;
+}
+.brand {
+  margin-bottom: 14px;
+}
+.nav-list {
+  gap: 2px;
+  margin-bottom: 16px;
+}
+.nav-title {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 14px 14px 6px;
+}
+.nav-item {
+  padding: 9px 14px;
+  min-height: 39px;
+  font-size: 14px;
+}
+.topbar-actions {
+  gap: 9px;
+}
+#alerts,
+#find {
+  position: relative;
+  display: grid;
+  place-content: center;
+  padding: 0;
+  width: 40px;
+  height: 40px;
+  margin: 0;
+}
+#alert-count:not(:empty) {
+  background: #2058d6;
+  color: white;
+  border: 2px solid var(--surface);
+  border-radius: 14px;
+  padding: 2px 5px;
+  position: absolute;
+  right: -7px;
+  top: -9px;
+  font-size: 10px;
+}
+.ops,
+.line,
+.kpis,
+.report-title,
+.pager,
+.dialog-head.ops,
+.modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.line,
+.pager,
+.dialog-head.ops {
+  justify-content: space-between;
+}
+.line {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.line:last-child {
+  border-bottom: 0;
+}
+.line small,
+td small,
+.inventory span small,
+.availability small,
+.kpis small {
+  display: block;
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.preview,
+.block {
+  padding: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.preview p,
+.preview small,
+.block p {
+  font-size: 14px;
+  color: var(--muted);
+}
+.preview .ops,
+.subheading,
+.pager {
+  margin-top: 18px;
+}
+.preview .search {
+  width: 100%;
+}
+.preview h2,
+.preview h3,
+.printable h3 {
+  margin: 14px 0;
+}
+.kpis {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 20px 0;
+}
+.kpis > div {
+  flex: 1 1 155px;
+  padding: 18px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kpis strong {
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-grid {
+  margin-bottom: 18px;
+}
+.bar {
+  display: grid;
+  grid-template-columns: 60px minmax(20px, 1fr) auto;
+  align-items: center;
+  font-size: 13px;
+  gap: 9px;
+  padding: 8px 0;
+  font-variant-numeric: tabular-nums;
+}
+.bar meter {
+  width: 100%;
+  height: 16px;
+}
+.bar meter::-webkit-meter-optimum-value {
+  background: var(--brand);
+}
+.report-title {
+  gap: 18px;
+  margin: 24px 0;
+}
+.report-title h2 {
+  margin: 0;
+}
+.status.refunded {
+  background: #ebe4ff;
+  color: #5c329c;
+}
+.status.unknown {
+  color: var(--muted);
+  background: var(--canvas);
+}
+.status {
+  max-width: 100%;
+}
+.ops .btn {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 8px 12px;
+}
+main .btn:disabled {
+  cursor: default;
+}
+.table-wrap {
+  margin-top: 14px;
+}
+.table-wrap td {
+  overflow-wrap: break-word;
+  padding: 12px;
+  min-width: 92px;
+}
+.table-wrap td:first-child {
+  min-width: 150px;
+}
+.table-wrap td .ops {
+  min-width: 90px;
+}
+.table-wrap td .status {
+  margin-top: 4px;
+}
+.gear,
+.slot-note {
+  grid-column: 1/-1;
+  font-size: 13px;
+}
+.gear summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--brand);
+  padding: 6px 0;
+}
+.gear-list,
+.availability {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+}
+.availability > div {
+  border-left: 3px solid var(--line);
+  padding-left: 10px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.gear-list {
+  margin-top: 12px;
+}
+.slot-note {
+  background: var(--mint);
+  color: var(--brand-dark);
+  padding: 10px;
+  border-radius: 8px;
+}
+.invalid {
+  color: var(--danger);
+}
+.payments output {
+  grid-column: 1/-1;
+  font-weight: 700;
+}
+.new-contact {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+.modes {
+  margin-bottom: 18px;
+}
+.modes .search {
+  max-width: 170px;
+  margin-left: auto;
+}
+.blocked {
+  color: var(--danger);
+  font-size: 11px;
+}
+.staff-ops .ops {
+  margin-top: 8px;
+}
+.member-row {
+  flex-wrap: wrap;
+}
+.member-row .staff-ops {
+  flex: 1 1 240px;
+}
+#global-query {
+  max-width: 100%;
+}
+#found .line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#found button {
+  max-width: 100px;
+}
+@media (max-width: 760px), (min-width: 901px) and (max-width: 1040px) {
+  .table-wrap td {
+    min-width: 0;
+    padding: 6px 0;
+  }
+  .table-wrap td:first-child {
+    min-width: 0;
+  }
+  .table-wrap td .ops {
+    justify-content: flex-end;
+  }
+  .table-wrap td small {
+    overflow-wrap: anywhere;
+  }
+  .table-wrap td {
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 600px) {
+  .topbar {
+    gap: 5px;
+    padding: 12px;
+  }
+  .topbar .eyebrow {
+    font-size: 9px;
+    max-width: 135px;
+  }
+  .topbar h1 {
+    font-size: 18px;
+  }
+  #alerts,
+  #find,
+  #refresh {
+    width: 34px;
+    height: 36px;
+    min-width: 0;
+  }
+  #menu-toggle {
+    margin: 0;
+  }
+  .topbar-actions {
+    gap: 5px;
+  }
+  .page-intro .ops {
+    margin-top: 10px;
+  }
+  .page-intro .ops .btn {
+    width: auto;
+    flex: auto;
+    margin: 0;
+  }
+  .modes .search {
+    margin: 0;
+    max-width: none;
+    flex: 1 1 145px;
+  }
+  .inventory li {
+    flex-wrap: wrap;
+  }
+  .inventory li strong {
+    flex-basis: 100%;
+  }
+  .blocked {
+    font-size: 0;
+  }
+  .blocked:before {
+    content: '×';
+    font-size: 13px;
+  }
+  .kpis > div {
+    flex-basis: 50%;
+    padding: 12px;
+  }
+  .kpis strong {
+    font-size: 17px;
+  }
+  .staff-ops .ops {
+    flex-wrap: wrap;
+  }
+  .member-row > div {
+    min-width: 140px;
+  }
+  .toolbar .btn {
+    max-width: 100%;
+  }
+}
+@media print {
+  @page {
+    margin: 14mm;
+    size: landscape;
+  }
+  body,
+  html {
+    background: white !important;
+    color: black !important;
+    overflow: visible !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .printable,
+  .printable * {
+    visibility: visible !important;
+    color: black !important;
+    background: white !important;
+    overflow: visible !important;
+  }
+  .printable {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+  }
+  body:has(dialog[open]) .app-shell {
+    display: none;
+  }
+  .app-dialog[open] {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    border: none;
+    box-shadow: none;
+    width: 100%;
+    max-width: none;
+  }
+  dialog::backdrop {
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+  .printable .table-wrap {
+    overflow: visible;
+    box-shadow: none;
+  }
+  .printable table {
+    display: table;
+    min-width: 0;
+  }
+  .printable thead {
+    display: table-header-group;
+    position: static;
+    clip-path: none;
+  }
+  .printable tbody {
+    display: table-row-group;
+  }
+  .printable tr {
+    display: table-row;
+    break-inside: avoid;
+  }
+  .printable td,
+  .printable th,
+  .printable td:first-child {
+    display: table-cell;
+    min-width: 0;
+    padding: 5px;
+    font-size: 10px;
+  }
+  .printable td:before {
+    display: none;
+  }
+}
+.dialog-form:has(.payments) > .field:has([name='phone']) {
+  grid-column: 1/-1;
+}
+@media (min-width: 800px) {
+  .dialog-form:has(.payments) > .field:has([name='customerId']) {
+    grid-column: auto;
+  }
+  .dialog-form:has(.payments) > .new-contact {
+    grid-row: 3;
+  }
+  .dialog-form:has(.payments) > .field:has([name='phone']) {
+    grid-column: auto;
+  }
+  .payments .field:has([name='receipt']) {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 420px) {
+  .topbar .eyebrow {
+    display: none;
+  }
+  .topbar h1 {
+    font-size: 17px;
+  }
+  .menu-btn {
+    margin: 0;
+  }
+}

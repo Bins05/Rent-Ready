@@ -1,3 +1,17 @@
+import {
+  localDate,
+  timestamp,
+  shift,
+  weekStart,
+  slot,
+  active,
+  overlaps,
+  reserved,
+  total,
+  paymentState,
+  period,
+  reportData
+} from './operations.js';
 import { paymentAmounts } from './payments.js';
 import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
@@ -15,7 +29,13 @@ const state = {
   bookings: [],
   equipment: [],
   employees: [],
-  customers: []
+  customers: [],
+  receipts: [],
+  venues: [],
+  closures: [],
+  activity: [],
+  logins: [],
+  failed: []
 };
 
 const peso = (value) => `₱${value.toLocaleString('en-PH')}`;
@@ -46,6 +66,15 @@ const formatLongDate = (value) =>
 const normalizeBooking = (booking) => ({
   id: booking.id,
   ownerId: booking.owner_id,
+  reference: booking.reference,
+  archived: booking.archived,
+  start: booking.starts.slice(0, 5),
+  end: booking.ends.slice(0, 5),
+  contact: booking.contact || '',
+  guests: booking.guests,
+  gear: booking.gear,
+  returned: booking.returned,
+  updated: booking.updated_at,
   name: booking.event_name,
   remarks: booking.remarks || '',
   facility: booking.facility || '',
@@ -66,14 +95,17 @@ const normalizeEquipment = (item) => ({
   id: item.id,
   ownerId: item.owner_id,
   name: item.name,
-  stock: item.stock
+  stock: item.stock,
+  damaged: item.damaged,
+  missing: item.missing
 });
 const normalizeEmployee = (employee) => ({
   id: employee.id,
   userId: employee.user_id,
   name: employee.full_name,
   email: employee.email,
-  role: employee.role
+  role: employee.role,
+  active: employee.active
 });
 const normalizeCustomer = (customer) => ({
   id: customer.id,
@@ -91,7 +123,7 @@ function bookingRows(items) {
     .map(
       (booking) => `<button class="booking-row" data-view="calendar" data-jump="${booking.rawDate}">
     <div><p class="booking-name">${escapeHtml(booking.name)}</p><p class="booking-sub">${escapeHtml(booking.customer)} · ${escapeHtml(booking.facility || 'Unspecified')}</p></div>
-    <div class="booking-sub">${escapeHtml(booking.date)}</div>
+    <div class="booking-sub">${escapeHtml(booking.date)} · ${slot(booking)}</div>
     <span class="status ${statusClass(booking.status)}">${booking.status}</span>
     <div class="amount">${peso(booking.total)}<small>total</small></div>
   </button>`
@@ -108,17 +140,20 @@ function dashboard() {
     (b) => b.rawDate >= today && ['Pending', 'Confirmed'].includes(b.status)
   );
   const pending = upcoming.filter((b) => b.status === 'Pending').length;
-  const amount = state.bookings
+  const bookingValue = state.bookings
     .filter((b) => ['Confirmed', 'Completed'].includes(b.status))
     .reduce((sum, b) => sum + b.total, 0);
-  const low = state.equipment.filter((i) => i.stock <= 2).sort((a, b) => a.stock - b.stock);
+  const low = state.equipment
+    .map((i) => ({ ...i, stock: capacityLeft(i, today) }))
+    .filter((i) => i.stock <= 2)
+    .sort((a, b) => a.stock - b.stock);
   const name = String(state.user.user_metadata?.full_name || '')
     .trim()
     .split(' ')[0];
   return `<div class="page-intro park-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div><img class="pasig-banner" src="/pasig.png" width="360" height="133" alt="Lungsod ng Pasig — Umaagos ang Pag-asa"></div>
  <section class="stats-grid" aria-label="Rental overview">
  ${metric('Upcoming bookings', upcoming.length, 'From today onward', 'bookings')}
- ${metric('Booking value', peso(amount), 'Confirmed and completed', 'bookings')}
+ ${admin() ? metric('Booking value', peso(bookingValue), 'Confirmed and completed', 'bookings') : metric('Pending', pending, 'Awaiting confirmation', 'bookings')}
  ${metric('Equipment', state.equipment.length, low.length + ' low or out of stock', 'equipment')}
  ${metric('Customers', state.customers.length, 'Customer directory', 'customers')}
  </section>
@@ -136,7 +171,7 @@ function dashboard() {
    '<div class="empty">' +
      (state.equipment.length ? 'All items have more than two units.' : 'No equipment yet.') +
      '</div>'
- }</div></section></div>`;
+ }</div></section></div>${scheduleExtra()}`;
 }
 
 const facilities = [
@@ -160,7 +195,7 @@ function facilityField(selected) {
   return `<label class="field">Facility<select name="facility" required><option value="">Select a facility</option>${facilityOptions(selected)}</select></label>`;
 }
 function deleteButton(type, row) {
-  if (state.role !== 'admin' && row.ownerId !== state.user.id) return '';
+  if (!admin()) return '';
   return `<button class="btn btn-danger btn-ghost" data-delete-${type}="${row.id}">Delete</button>`;
 }
 function equipmentList() {
@@ -173,14 +208,14 @@ function equipmentList() {
   );
   const rows = [...state.equipment, ...missing.map((name) => ({ name }))];
   return `<section class="panel inventory"><div class="panel-head"><h2>Equipment <small>(${state.equipment.length})</small></h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
- <div class="inventory-tools"><input class="search" type="search" aria-label="Search equipment" placeholder="Search equipment…" id="item-search"><label><input id="low-only" type="checkbox">Low stock (2 or fewer)</label></div><p class="empty" id="no-items" hidden>No matching items.</p>
+ <div class="inventory-tools"><label>Availability <input id="inventory-day" type="date" value="${inventoryDate}"></label><input class="search" type="search" aria-label="Search equipment" placeholder="Search equipment…" id="item-search"><label><input id="low-only" type="checkbox">Low stock (2 or fewer)</label></div><p class="empty" id="no-items" hidden>No matching items.</p>
  <ul>${rows
    .map(
      (item) =>
        `<li data-stock="${item.stock ?? ''}"><strong>${escapeHtml(item.name)}</strong>${
          item.id
            ? `
- <span>${item.stock} ${item.stock === 1 ? 'unit' : 'units'}</span>
+ <span>${capacityLeft(item, inventoryDate)} available / ${item.stock} total<small>${reserved(onDay(inventoryDate), item.id)} peak reserved · ${item.damaged} damaged · ${item.missing} missing</small></span>
  <button class="btn btn-ghost" data-edit-item="${item.id}" aria-label="Edit ${escapeHtml(item.name)}">Edit</button>
  ${deleteButton('equipment', item)}`
            : `<button class="btn btn-secondary" data-basic="${item.name}">Set quantity</button>`
@@ -197,17 +232,18 @@ function listView(type) {
   if (type === 'equipment') return equipmentList();
   const options = bookingStatuses;
   const rows = state.bookings
+    .filter((b) => b.archived === archive)
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><small>${escapeHtml(i.customer)}</small>${i.receipt ? `<small class="receipt">OR #${escapeHtml(i.receipt)}</small>` : ''}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
- <td><button class="facility-edit" data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
- <td>${i.date}</td><td>${paymentSummary(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
- <td><button class="btn btn-ghost" data-details="${i.id}">Edit</button> ${deleteButton('booking', i)}</td></tr>`
+ <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}</small>${i.receipt ? `<small class="receipt">OR #${escapeHtml(i.receipt)}</small>` : ''}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
+ <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
+ <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><h2>Facility bookings</h2><p class="muted">${state.bookings.length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
- <button class="btn btn-primary" data-action="new-booking">+ New booking</button></div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search events, customers, OR numbers or remarks…" aria-label="Search bookings">
+  return `<div class="page-intro"><div><h2>${archive ? 'Archived bookings' : 'Facility bookings'}</h2><p class="muted">${state.bookings.filter((b) => b.archived === archive).length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
+ <div class="ops">${action('archive-list', archive ? 'Current bookings' : 'Archive')}<button class="btn btn-primary" data-action="new-booking">+ New booking</button></div></div>
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
@@ -228,16 +264,26 @@ let calendarFacility = '';
 function calendarView() {
   const { prefix, label, cells } = monthDays(selectedDay);
   const today = parkToday();
+  const week = weekStart(selectedDay);
+  const dates =
+    viewMode === 'Month'
+      ? cells
+      : viewMode === 'Week'
+        ? Array.from({ length: 7 }, (_, i) => shift(week, i))
+        : [selectedDay];
   const events = state.bookings.filter(
-    (b) => b.rawDate.startsWith(prefix) && (!calendarFacility || b.facility === calendarFacility)
+    (b) =>
+      !b.archived &&
+      (viewMode === 'Month' ? b.rawDate.startsWith(prefix) : dates.includes(b.rawDate)) &&
+      (!calendarFacility || b.facility === calendarFacility)
   );
   const selected = events.filter((b) => b.rawDate === selectedDay);
-  const days = cells
+  const days = dates
     .map((date) => {
       if (!date) return '<span class="blank-day" aria-hidden="true"></span>';
       const rows = events.filter((b) => b.rawDate === date);
       return `<button class="day" data-day="${date}" aria-label="${formatLongDate(date)}, ${rows.length} bookings" aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
- <span class="day-num">${Number(date.slice(-2))}</span>
+ <span class="day-num">${Number(date.slice(-2))}</span>${state.closures.some((c) => (!calendarFacility || !c.facility || c.facility === calendarFacility) && date >= c.starts && date <= c.ends) ? '<span class="blocked">Closed*</span>' : ''}
  ${rows
    .slice(0, 2)
    .map(
@@ -248,13 +294,13 @@ function calendarView() {
  ${rows.length > 2 ? `<small>+${rows.length - 2}</small>` : ''}</button>`;
     })
     .join('');
-  return `<div class="month-tools"><div><h2 aria-live="polite">${label}</h2><span>${events.length} booking${events.length === 1 ? '' : 's'} this month</span></div>
+  return `<div class="ops modes">${['Month', 'Week', 'Day'].map((m) => action('mode', m, m, m === viewMode ? 'primary' : 'secondary')).join('')}<input type="date" class="search" id="jump-date" aria-label="Jump to date" value="${selectedDay}"></div><div class="month-tools"><div><h2 aria-live="polite">${viewMode === 'Month' ? label : viewMode === 'Week' ? formatDate(week) + ' – ' + formatDate(shift(week, 6)) : formatDate(selectedDay)}</h2><span>${events.length} booking${events.length === 1 ? '' : 's'} this ${viewMode.toLowerCase()}</span></div>
  <select id="cal-filter" class="btn btn-secondary" aria-label="Calendar facility"><option value="">All facilities</option>${facilityOptions(calendarFacility)}</select>
- <div class="month-buttons"><button class="btn btn-secondary" aria-label="Previous month" data-step="-1">‹</button><button class="btn btn-secondary" data-step="0">Today</button><button class="btn btn-secondary" aria-label="Next month" data-step="1">›</button></div></div>
- <div class="schedule"><section class="panel" aria-label="${label}"><div class="month-grid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
- <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div></section>
- <section class="panel day-list" aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
- ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${escapeHtml(b.name)}</h4><p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
+ <div class="month-buttons"><button class="btn btn-secondary" aria-label="Previous ${viewMode}" data-step="-1">‹</button><button class="btn btn-secondary" data-step="0">Today</button><button class="btn btn-secondary" aria-label="Next ${viewMode}" data-step="1">›</button></div></div>
+ <div class="schedule mode-${viewMode.toLowerCase()}"><section class="panel" aria-label="${label}"><div class="month-grid" ${viewMode === 'Day' ? 'hidden' : ''}>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
+ <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}</div></section>
+ <section class="panel day-list"  aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
+ ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${slot(b)} · ${escapeHtml(b.name)}</h4>${action('info', b.reference, b.id, 'ghost')}<p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
  <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
 }
 function bindCalendar() {
@@ -268,7 +314,12 @@ function bindCalendar() {
       (button.onclick = () => {
         const { day, step } = button.dataset;
         selectedDay =
-          day || (Number(step) ? monthDays(selectedDay, Number(step)).prefix + '-01' : parkToday());
+          day ||
+          (Number(step)
+            ? viewMode === 'Month'
+              ? monthDays(selectedDay, Number(step)).prefix + '-01'
+              : shift(selectedDay, Number(step) * (viewMode === 'Week' ? 7 : 1))
+            : parkToday());
         render();
         $(day ? `[data-day="${day}"]` : `[data-step="${step}"]`).focus({ preventScroll: true });
         if (day && window.innerWidth < 1100) {
@@ -288,9 +339,13 @@ function bindCalendar() {
   );
 }
 function render() {
-  if (state.view === 'admin' && state.role !== 'admin') state.view = 'dashboard';
+  if (['activity', 'admin'].includes(state.view) && !admin()) state.view = 'dashboard';
   const titles = {
     dashboard: 'Dashboard',
+    payments: 'Payments',
+    venues: 'Facilities',
+    reports: 'Reports',
+    activity: 'Activity logs',
     equipment: 'Equipment',
     bookings: 'Bookings',
     calendar: 'Calendar',
@@ -299,18 +354,21 @@ function render() {
     settings: 'Settings'
   };
   $('#page-title').textContent = titles[state.view] || 'Dashboard';
-  $('#main-content').innerHTML =
-    state.view === 'dashboard'
-      ? dashboard()
-      : ['equipment', 'bookings'].includes(state.view)
-        ? listView(state.view)
-        : state.view === 'customers'
-          ? customerView()
-          : state.view === 'calendar'
-            ? calendarView()
-            : state.view === 'admin'
-              ? adminPanel()
-              : settings();
+  const pages = {
+    dashboard,
+    bookings: () => listView('bookings'),
+    equipment: equipmentList,
+    calendar: calendarView,
+    customers: customerView,
+    admin: adminPanel,
+    settings,
+    payments: paymentsView,
+    venues: venuePage,
+    activity: activityPage,
+    reports: reportsView
+  };
+  $('#main-content').innerHTML = pages[state.view]();
+  bindOps();
   if (state.view === 'settings') bindSettings();
   if (state.view === 'calendar') bindCalendar();
   if (state.failed.length)
@@ -335,6 +393,7 @@ function render() {
     (item) =>
       (item.onclick = (event) => {
         event.preventDefault();
+        if (item.dataset.view === 'bookings') archive = false;
         if (item.dataset.jump) {
           selectedDay = item.dataset.jump;
           calendarFacility = '';
@@ -366,6 +425,8 @@ function render() {
   const search = $('#table-search');
   const filter = $('#status-filter');
   const venue = $('#facility-filter');
+  const pay = $('#pay-filter');
+  if (pay) pay.onchange = apply;
   if (venue) venue.onchange = apply;
   function apply() {
     let matches = 0;
@@ -377,11 +438,18 @@ function render() {
             cell.textContent.toLowerCase().includes(search.value.trim().toLowerCase())
           ) ||
         Boolean(venue?.value && row.dataset.facility !== venue.value) ||
-        Boolean(filter?.value && row.dataset.status !== filter.value);
+        Boolean(filter?.value && row.dataset.status !== filter.value) ||
+        Boolean(
+          pay &&
+          pay.value !== 'All payments' &&
+          row.querySelector('.status')?.textContent !== pay.value
+        );
       if (!row.hidden) matches++;
     });
+    paginate();
     if ($('#no-results')) $('#no-results').hidden = matches > 0;
   }
+  if (state.view !== 'reports') paginate();
   if (search) search.oninput = apply;
   if (filter) filter.onchange = apply;
 }
@@ -398,68 +466,117 @@ function adminPanel() {
                 .join('')
                 .slice(0, 2)
                 .toUpperCase()
-            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(accountLabel(employee.email))}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><button class="btn btn-danger btn-ghost" data-delete-employee="${employee.id}">Delete</button></div>`
+            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(accountLabel(employee.email))}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id || !employee.active ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><div class="staff-ops"><small>${employee.active ? 'Active' : 'Inactive'} · ${state.logins.find((l) => l.uid === employee.userId)?.last_login ? timestamp(state.logins.find((l) => l.uid === employee.userId).last_login) : 'No login yet'}</small><div class="ops">${employee.role === 'employee' ? action('access', employee.active ? 'Deactivate' : 'Activate', employee.userId) + (employee.active ? action('reset', 'Reset password', employee.userId, 'ghost') : '') : ''}</div></div></div>`
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Removing an employee ends access to shared records. Their sign-in account remains active.</p>`;
+  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>`;
 }
 
 let revision = 0;
+let channel, updateTimer;
+const admin = () => state.role === 'admin';
+async function allRows(table, order = 'id') {
+  const data = [];
+  for (let offset = 0; ; offset += 500) {
+    let query = supabase
+      .from(table)
+      .select('*')
+      .order(order, { ascending: table !== 'activity' });
+    if (table === 'bookings') query = query.order('starts');
+    if (order !== 'id' && table !== 'venues') query = query.order('id');
+    const page = await query.range(offset, offset + 499);
+    if (page.error) return page;
+    data.push(...page.data);
+    if (page.data.length < 500) return { data };
+  }
+}
 async function loadCloudData(background = false) {
-  const ticket = ++revision;
-  const user = state.user;
-  if (!supabase || !state.user) return;
-  const [bookingsResult, equipmentResult, customersResult] = await Promise.all([
-    supabase.from('bookings').select('*').order('rental_date', { ascending: true }),
-    supabase.from('equipment').select('*').order('name', { ascending: true }),
-    supabase.from('customers').select('*').order('full_name', { ascending: true })
-  ]);
-  const employeesResult =
-    state.role === 'admin'
-      ? await supabase.from('employees').select('*').order('full_name', { ascending: true })
-      : { data: [], error: null };
+  const user = state.user,
+    ticket = ++revision;
+  if (!user) return;
+  const sources = {
+    bookings: ['rental_date', normalizeBooking],
+    customers: ['full_name', normalizeCustomer],
+    equipment: ['name', normalizeEquipment],
+    receipts: ['recorded'],
+    closures: ['starts'],
+    venues: ['name'],
+    ...(admin()
+      ? { employees: ['full_name', normalizeEmployee], activity: ['id'], logins: [] }
+      : {})
+  };
+  const entries = await Promise.all(
+    Object.entries(sources).map(async ([name, [order, map]]) => {
+      const { data, error } =
+        name === 'logins' ? await supabase.rpc('staff_logins') : await allRows(name, order);
+      return [name, error ? null : map ? data.map(map) : data];
+    })
+  );
   if (ticket !== revision || user !== state.user || (background && $('#app-dialog').open))
     return false;
-  const snapshot = () =>
-    JSON.stringify([
-      state.bookings,
-      state.equipment,
-      state.customers,
-      state.employees,
-      state.failed
-    ]);
-  const previous = background ? snapshot() : null;
-  state.failed = Object.entries({
-    bookings: bookingsResult,
-    equipment: equipmentResult,
-    customers: customersResult,
-    employees: employeesResult
-  })
-    .filter(([, result]) => result.error)
-    .map(([table]) => table);
-  if (!background || !bookingsResult.error)
-    state.bookings = (bookingsResult.data || []).map(normalizeBooking);
-  if (!background || !equipmentResult.error)
-    state.equipment = (equipmentResult.data || []).map(normalizeEquipment);
-  if (!background || !customersResult.error)
-    state.customers = (customersResult.data || []).map(normalizeCustomer);
-  state.employees = (employeesResult.data || []).map(normalizeEmployee);
-  return !background || previous !== snapshot();
+  const booked = entries.find(([k]) => k === 'bookings')?.[1];
+  const contacts = entries.find(([k]) => k === 'customers')?.[1];
+  for (const b of booked || [])
+    if (!b.contact) b.contact = contacts?.find((c) => c.id === b.customerId)?.phone || '';
+  const failed = entries.filter(([, data]) => !data).map(([name]) => name);
+  let changed = JSON.stringify(failed) !== JSON.stringify(state.failed);
+  state.failed = failed;
+  for (const [key, value] of entries) {
+    if (!value && background) continue;
+    changed ||= JSON.stringify(state[key]) !== JSON.stringify(value);
+    state[key] = value || [];
+  }
+  return changed;
+}
+function syncNavigation() {
+  $('#account-role').textContent = admin() ? 'Administrator' : 'Employee';
+  document.querySelectorAll('.admin-only').forEach((el) => (el.hidden = !admin()));
+}
+function subscribe() {
+  clearTimeout(updateTimer);
+  if (channel) supabase.removeChannel(channel);
+  channel = supabase
+    .channel('park-' + crypto.randomUUID())
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'park_signal' }, () => {
+      clearTimeout(updateTimer);
+      updateTimer = setTimeout(() => refreshTeam(), 350);
+    })
+    .subscribe();
+}
+async function checkMember() {
+  const user = state.user;
+  const { data, error } = await supabase.rpc('park_member');
+  if (state.user !== user) return false;
+  if (error && state.authenticated) {
+    if (!document.hidden) showToast('Unable to sync. Check your connection.');
+    return false;
+  }
+  if (error || !data) {
+    showAuth();
+    showToast(
+      error
+        ? 'Unable to verify your access. Sign in again.'
+        : 'Park access is inactive. Contact your admin.'
+    );
+    await supabase.auth.signOut({ scope: 'local' });
+    return false;
+  }
+  return true;
 }
 
-function syncNavigation() {
-  $('#account-role').textContent = state.role === 'admin' ? 'Administrator' : 'Employee';
-  if (state.role === 'admin') $('[data-view="settings"]').before(adminNav);
-  else adminNav.remove();
-}
 let refreshing = false;
 async function refreshTeam(manual = false) {
-  if (refreshing || !state.authenticated || document.hidden || $('#app-dialog').open) return;
+  if (refreshing || !state.authenticated || document.hidden) return;
+  if ($('#app-dialog').open) {
+    await checkMember();
+    return;
+  }
   refreshing = true;
   const button = $('#refresh');
   button.disabled = true;
   try {
+    if (!(await checkMember())) return;
     const user = state.user;
     const profile = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
     if (user !== state.user || $('#app-dialog').open) return;
@@ -468,6 +585,9 @@ async function refreshTeam(manual = false) {
     if (roleChanged) {
       state.role = role;
       state.employees = [];
+      state.activity = [];
+      state.logins = [];
+      kind = 'Bookings';
       syncNavigation();
       render();
     }
@@ -476,9 +596,13 @@ async function refreshTeam(manual = false) {
     if (changed) {
       const lowOnly = $('#low-only')?.checked;
       const focused = document.activeElement.id;
-      const filters = ['#item-search', '#table-search', '#facility-filter', '#status-filter'].map(
-        (id) => [id, $(id)?.value]
-      );
+      const filters = [
+        '#item-search',
+        '#table-search',
+        '#facility-filter',
+        '#status-filter',
+        '#pay-filter'
+      ].map((id) => [id, $(id)?.value]);
       render();
       for (const [id, value] of filters) if (value !== undefined && $(id)) $(id).value = value;
       $('#table-search')?.oninput();
@@ -503,6 +627,7 @@ $('#refresh').onclick = () => refreshTeam(true);
 setInterval(() => refreshTeam(), 30000);
 document.addEventListener('visibilitychange', () => refreshTeam());
 async function showApp() {
+  if (!(await checkMember())) return;
   state.view = linkLogin ? 'settings' : 'dashboard';
   applyTheme(state.user.user_metadata?.dark_mode === true);
   syncNavigation();
@@ -515,6 +640,7 @@ async function showApp() {
   await loadCloudData();
   if (!state.user) return;
   state.authenticated = true;
+  subscribe();
   render();
 }
 function showAuth() {
@@ -522,8 +648,19 @@ function showAuth() {
   closeMenu();
   $('#app-dialog').close();
   $('#main-content').replaceChildren();
-  adminNav.remove();
+  clearTimeout(updateTimer);
+  if (channel) supabase.removeChannel(channel);
+  channel = null;
+  state.activity = [];
+  state.logins = [];
+  state.receipts = [];
+  state.closures = [];
+  state.venues = [];
+  kind = 'Bookings';
+  archive = false;
+  syncNavigation();
   state.role = 'employee';
+  syncNavigation();
   state.employees = [];
   state.bookings = [];
   state.customers = [];
@@ -552,7 +689,7 @@ function showToast(message) {
   const node = document.createElement('div');
   node.className = 'toast';
   node.textContent = message;
-  $('#toast-region').append(node);
+  $('#toast-region').replaceChildren(node);
   setTimeout(() => node.remove(), 3200);
 }
 function paymentSummary(booking) {
@@ -574,13 +711,14 @@ function amountField(name, label, value, required = false) {
 function paymentFields(b) {
   return `<fieldset class="payments"><legend>Payment details</legend>
  ${amountField('total', 'Booking total', b?.totalCents, true)}
- <label class="field">OR number (optional)<input name="receipt" type="text" maxlength="64" value="${escapeHtml(b?.receipt)}" placeholder="Official receipt number"></label>
+ ${methodField}<label class="field">OR number (optional)<input name="receipt" type="text" maxlength="64" value="${escapeHtml(b?.receipt)}" placeholder="Official receipt number"></label>
  ${amountField('reservation', 'Reservation payment', b?.reservationCents || null)}
  ${amountField('paid', 'Total paid', b?.paidCents)}
  <small>Total paid includes the reservation. ${b?.paidCents === null ? 'Enter 0 for an unpaid booking.' : 'Leave blank if only the reservation was paid.'}</small>
  <div class="payment-preview"><output aria-live="polite"></output><button type="button" class="btn btn-secondary" data-paid>Paid in full</button></div></fieldset>`;
 }
 function openBooking(booking) {
+  const token = crypto.randomUUID();
   const editing = Boolean(booking);
   const unknown = editing && booking.paidCents === null;
   const current = booking?.facility;
@@ -596,81 +734,39 @@ function openBooking(booking) {
     : `<label class="field">Customer<select name="customerId"><option value="">New customer</option>${customerOptions}</select></label>
  <fieldset class="new-contact"><label class="field">Customer name<input name="customer" required></label>
  <label class="field">Customer email<input name="customerEmail" type="email"></label>
- <label class="field">Customer phone<input name="customerPhone" type="tel"></label></fieldset>`;
+</fieldset>`;
   dialog(
     editing ? 'Edit booking' : 'New booking',
     `<label class="field">Event name<input name="name" value="${escapeHtml(booking?.name)}" required placeholder="e.g. Community gathering"></label>
  ${legacy ? `<label class="field">Facility<select name="facility"><option value="">Keep current · ${escapeHtml(current || 'Unspecified')}</option>${facilityOptions()}</select></label>` : facilityField(current)}
  ${customerField}
  <label class="field">Event date<input name="date" type="date" required value="${booking?.rawDate || ''}"></label>
- ${detailFields(booking)}${paymentFields(booking)}`,
+ ${scheduleFields(booking)}${detailFields(booking)}${bookingMoney(booking)}`,
     editing ? 'Save changes' : 'Create booking',
     async (v) => {
-      const amounts = paymentAmounts(v, unknown);
-      const receipt = v.receipt.trim() || null;
-      if (v.facility && !facilities.includes(v.facility)) throw Error('Select a facility.');
-      if (editing) {
-        const changes = {
-          event_name: v.name,
-          rental_date: v.date,
-          status: v.status,
-          remarks: v.remarks.trim(),
-          or_number: receipt,
-          ...amounts
-        };
-        if (v.facility) changes.facility = v.facility;
-        if (v.customerId && v.customerId !== booking.customerId) {
-          const contact = state.customers.find((c) => c.id === v.customerId);
-          if (!contact) throw Error('Refresh and choose a customer again.');
-          changes.customer_id = contact.id;
-          changes.customer_name = contact.name;
-        }
-        const { data, error } = await supabase
-          .from('bookings')
-          .update(changes)
-          .eq('id', booking.id)
-          .eq('revision', booking.revision)
-          .select('id')
-          .maybeSingle();
-        if (error) throw error;
-        if (!data)
-          throw Error(
-            'This booking changed or was removed. Close this form and refresh before editing again.'
-          );
-        if (state.view === 'calendar' || booking.rawDate !== v.date) {
-          selectedDay = v.date;
-          if (calendarFacility && calendarFacility !== v.facility) calendarFacility = '';
-        }
-        return booking.rawDate === v.date
+      await runOp(supabase.rpc('save_park_booking', { p: bookingPayload(v, booking, token) }));
+      selectedDay = v.date;
+      calendarFacility = '';
+      archive = false;
+      return editing
+        ? v.date === booking.rawDate
           ? 'Booking updated'
-          : 'Rescheduled for ' + formatDate(v.date);
-      }
-      const { error } = await supabase.rpc('book_with_payment', {
-        p_status: v.status,
-        p_remarks: v.remarks.trim(),
-        p_customer_id: v.customerId || null,
-        p_name: v.customer || '',
-        p_email: v.customerEmail || '',
-        p_phone: v.customerPhone || '',
-        p_event: v.name,
-        p_facility: v.facility,
-        p_date: v.date,
-        p_cents: amounts.total_cents,
-        p_or_number: receipt,
-        p_reservation: amounts.reservation_cents,
-        p_paid: amounts.paid_cents
-      });
-      if (error) throw error;
-      return 'Booking saved';
+          : 'Rescheduled for ' + formatDate(v.date)
+        : 'Booking saved';
     }
   );
   const form = $('#app-dialog form');
-  const { customerId, total, paid, reservation } = form.elements;
-  if (!editing)
-    customerId.onchange = () => {
-      const fields = $('.new-contact');
-      fields.disabled = fields.hidden = Boolean(customerId.value);
-    };
+  bindSchedule(form, booking);
+  const { total, paid, reservation } = form.elements;
+  if (editing) {
+    const showBalance = () =>
+      (form.querySelector('output').textContent = unknown
+        ? 'Payment not recorded'
+        : 'Balance ' + amount(Math.round(Number(total.value) * 100) - booking.paidCents));
+    total.oninput = showBalance;
+    showBalance();
+    return;
+  }
   const preview = () => {
     const output = form.querySelector('output');
     const full = form.querySelector('[data-paid]');
@@ -711,6 +807,7 @@ function openBooking(booking) {
 }
 function dialog(title, fields, button, save) {
   const modal = $('#app-dialog');
+  modal.scrollTop = 0;
   modal.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${title}</h2></div><form class="dialog-form">${fields}<div role="alert" hidden></div><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button type="submit" class="btn btn-primary">${button}</button></div></form>`;
   const form = modal.querySelector('form');
   const status = form.elements.namedItem('status');
@@ -753,23 +850,31 @@ function dialog(title, fields, button, save) {
   modal.onclose = () => {
     for (const input of form.querySelectorAll('input[type=password]')) input.value = '';
   };
-  modal.showModal();
+  if (!modal.open) modal.showModal();
 }
 function openEquipment(item, preset = '') {
   dialog(
     item ? 'Edit equipment' : 'Add equipment',
     `
  <label class="field">Equipment name<input name="name" required value="${escapeHtml(item?.name ?? preset)}"></label>
- <label class="field">Stock quantity<input name="stock" type="number" min="0" required value="${item?.stock ?? ''}"></label>`,
+ <label class="field">Stock quantity<input name="stock" type="number" min="0" required value="${item?.stock ?? ''}"></label>${field('Damaged', 'damaged', 'number', item?.damaged || 0, 'min="0" required')}${field('Missing', 'missing', 'number', item?.missing || 0, 'min="0" required')}`,
     'Save equipment',
     async (v) => {
       const values = {
         name: v.name,
-        stock: Number(v.stock)
+        stock: Number(v.stock),
+        damaged: Number(v.damaged),
+        missing: Number(v.missing)
       };
       const table = supabase.from('equipment');
       const query = item
-        ? table.update(values).eq('id', item.id).eq('stock', item.stock).eq('name', item.name)
+        ? table
+            .update(values)
+            .eq('id', item.id)
+            .eq('damaged', item.damaged)
+            .eq('missing', item.missing)
+            .eq('stock', item.stock)
+            .eq('name', item.name)
         : table.insert({ ...values, owner_id: state.user.id });
       const { error } = await query.select('id').single();
       if (error) throw error;
@@ -914,13 +1019,10 @@ document.addEventListener('change', async (event) => {
           p_employee_id: editor.dataset.editEmployee,
           p_role: editor.value
         })
-      : await supabase
-          .from('bookings')
-          .update({ status: status.value })
-          .eq('id', status.dataset.bookingStatus)
-          .eq('status', original)
-          .select('id')
-          .single();
+      : await changeBooking(
+          state.bookings.find((b) => b.id === status.dataset.bookingStatus),
+          { quick: status.value }
+        );
     if (error) throw error;
     const filters = ['#table-search', '#facility-filter', '#status-filter'].map((id) => [
       id,
@@ -968,7 +1070,7 @@ document.addEventListener('click', async (event) => {
   if (edit) openEquipment(state.equipment.find((i) => i.id === edit.dataset.editItem));
   const deleteBooking = event.target.closest('[data-delete-booking]');
   const deleteEquipment = event.target.closest('[data-delete-equipment]');
-  const deleteEmployee = event.target.closest('[data-delete-employee]');
+
   const deleteCustomer = event.target.closest('[data-delete-customer]');
   if (deleteCustomer) {
     if (!window.confirm('Delete this customer record? Existing bookings will remain.')) return;
@@ -984,33 +1086,6 @@ document.addEventListener('click', async (event) => {
     showToast('Customer deleted');
     return;
   }
-  if (deleteEmployee) {
-    if (state.role !== 'admin') return;
-    const employee = state.employees.find(
-      (item) => item.id === deleteEmployee.dataset.deleteEmployee
-    );
-    if (employee?.userId === state.user?.id) {
-      showToast('You cannot delete your own Admin account here');
-      return;
-    }
-    if (
-      !window.confirm(
-        'Remove this employee from the park workspace? Their login will remain active.'
-      )
-    )
-      return;
-    const { error } = await supabase.rpc('delete_employee', {
-      p_employee_id: deleteEmployee.dataset.deleteEmployee
-    });
-    if (error) {
-      showToast(error.message);
-      return;
-    }
-    await loadCloudData();
-    render();
-    showToast('Employee deleted');
-    return;
-  }
   if (deleteBooking || deleteEquipment) {
     const table = deleteBooking ? 'booking' : 'equipment';
     if (!window.confirm(`Delete this ${table}? This cannot be undone.`)) return;
@@ -1023,6 +1098,7 @@ document.addEventListener('click', async (event) => {
       showToast(error.message);
       return;
     }
+    $('#app-dialog').close();
     await loadCloudData();
     render();
     showToast(`${table[0].toUpperCase()}${table.slice(1)} deleted`);
@@ -1052,6 +1128,7 @@ $('#login-form').onsubmit = async (event) => {
   $('#login-password').value = '';
   await applyProfileRole(data.user);
   await showApp();
+  if (!state.authenticated) return;
   showToast(`${state.role[0].toUpperCase()}${state.role.slice(1)} workspace loaded`);
 };
 $('#forgot-password').onclick = async (event) => {
@@ -1097,6 +1174,10 @@ async function bootstrapAuth() {
 $('#show-password').onchange = (e) =>
   ($('#login-password').type = e.target.checked ? 'text' : 'password');
 const paths = {
+  payments: 'M2 5h20v14H2zM2 10h20M6 15h4',
+  venues: 'M12 22S4 14 4 9a8 8 0 1 1 16 0c0 5-8 13-8 13zM9 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
+  reports: 'M3 3v18h18M8 17V9m5 8V5m5 12v-6',
+  activity: 'M2 12h5l3-8 4 16 3-8h5',
   dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   equipment: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
   bookings: 'M5 4h14v17H5zM9 2v4M15 2v4M9 11h6M9 15h4',
@@ -1111,7 +1192,656 @@ document
     (b) =>
       (b.firstElementChild.innerHTML = `<svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" fill="none"><path d="${paths[b.dataset.view]}"/></svg>`)
   );
-const adminNav = $('.admin-only');
-adminNav.remove();
-adminNav.hidden = false;
+
+const esc = escapeHtml;
+const action = (key, label, id = '', style = 'secondary') =>
+  `<button type="button" class="btn btn-${style}" data-op="${key}" data-id="${esc(id)}">${esc(label)}</button>`;
+const getBooking = (id) => state.bookings.find((b) => b.id === id);
+const ledger = (id) => state.receipts.filter((r) => r.booking === id);
+
+const onDay = (date) => state.bookings.filter((b) => b.rawDate === date && !b.archived);
+const closing = (name, date) =>
+  state.closures.find(
+    (c) => (!c.facility || c.facility === name) && date >= c.starts && date <= c.ends
+  );
+const venue = (name) => state.venues.find((v) => v.name === name);
+const isHeld = (name, date, start, end, id) =>
+  venue(name)?.single_use &&
+  onDay(date).some(
+    (b) => b.facility === name && b.id !== id && active(b) && overlaps(b, { start, end })
+  );
+const capacityLeft = (item, date, start, end, id) =>
+  item.stock -
+  item.damaged -
+  item.missing -
+  reserved(
+    onDay(date).filter((b) => b.id !== id),
+    item.id,
+    start,
+    end
+  );
+const amount = (n) => peso(n / 100);
+const field = (title, name, type = 'text', value = '', extra = '') =>
+  `<label class="field">${esc(title)}<input name="${name}" value="${esc(value)}" type="${type}" ${extra}></label>`;
+const choices = (list, selected) =>
+  list.map((x) => `<option ${x === selected ? 'selected' : ''}>${esc(x)}</option>`).join('');
+const methodField = `<label class="field">Method<select name="method">${choices(['Cash', 'GCash', 'Bank transfer'])}</select></label>`;
+const pageIntro = (title, text, buttons = '') =>
+  `<div class="page-intro"><div><h2>${esc(title)}</h2><p class="muted">${esc(text)}</p></div><div class="ops">${buttons}</div></div>`;
+const empty = (text) => `<p class="empty">${esc(text)}</p>`;
+function grid(head, rows) {
+  return `<section class="panel table-wrap"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((x, i) => `<td data-label="${esc(head[i])}">${x}</td>`).join('')}</tr>`).join('')}</tbody></table>${rows.length ? '' : empty('No records match this view.')}</section>`;
+}
+function preview(title, html) {
+  const modal = $('#app-dialog');
+  modal.innerHTML = `<div class="dialog-head ops"><h2 id="dialog-title">${esc(title)}</h2><button class="btn btn-ghost" data-close-dialog>Close</button></div><div class="preview">${html}</div>`;
+  if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
+}
+async function runOp(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+async function commit(query) {
+  await runOp(query);
+  $('#app-dialog').close();
+  await loadCloudData();
+  render();
+  showToast('Changes saved');
+}
+const changeBooking = (b, changes) =>
+  supabase.rpc('save_park_booking', { p: { id: b.id, revision: b.revision, ...changes } });
+function scheduleFields(b) {
+  return `${field('Start time', 'start', 'time', b?.start || '', 'required')}
+ ${field('End time', 'end', 'time', b?.end === '24:00' ? '00:00' : b?.end || '', 'required')}
+ ${field('Guests', 'guests', 'number', b?.guests || '', 'min="1" ' + (b ? '' : 'required'))}
+ ${field('Contact number', 'phone', 'tel', b?.contact || '', 'maxlength="40"')}
+ <div class="slot-note"  aria-live="polite">Use 00:00 as the end time for midnight.</div>
+ <details class="gear"><summary>Assign equipment (${state.equipment.length})</summary>
+ <div class="gear-list">${state.equipment.map((i) => `<label class="field">${esc(i.name)}<small id="free-${i.id}"></small><input name="gear-${i.id}" value="${b?.gear[i.id] || ''}" type="number" min="0" placeholder="0"></label>`).join('') || empty('Set quantities in Equipment first.')}</div></details>`;
+}
+function bookingMoney(b) {
+  if (!b) return paymentFields();
+  return `<fieldset class="payments"><legend>Payment details</legend>${amountField('total', 'Booking total', b.totalCents, true)}
+ ${field('OR number', 'receipt', 'text', b.receipt, 'maxlength="64"')}
+ <small>Reservation ${amount(b.reservationCents)} · ${b.paidCents === null ? 'Payment not recorded' : amount(b.paidCents) + ' net paid'}. Add transactions in Payments. Original receipts stay in history.</small>
+ <output aria-live="polite"></output></fieldset>`;
+}
+function bindSchedule(form, b) {
+  const f = form.elements;
+  if (!b)
+    f.customerId.onchange = () => {
+      const fields = $('.new-contact');
+      fields.disabled = fields.hidden = Boolean(f.customerId.value);
+      f.phone.value = state.customers.find((c) => c.id === f.customerId.value)?.phone || '';
+    };
+  else
+    f.customerId.onchange = () => {
+      f.phone.value = state.customers.find((c) => c.id === f.customerId.value)?.phone || b.contact;
+    };
+  let suggested = f.total.value;
+  f.facility.onchange = () => {
+    const price = venue(f.facility.value)?.price;
+    if (!b && (!f.total.value || f.total.value === suggested))
+      f.total.value = suggested = price == null ? '' : (price / 100).toFixed(2);
+    form.dispatchEvent(new Event('input'));
+  };
+  const refresh = () => {
+    const date = f.date.value,
+      start = f.start.value,
+      end = f.end.value === '00:00' ? '24:00' : f.end.value,
+      name = f.facility.value;
+    const v = venue(name);
+    const blocked = closing(name, date);
+    const warn =
+      end && start >= end
+        ? 'End time must be after start time.'
+        : blocked
+          ? 'Closed · ' + blocked.reason
+          : isHeld(name, date, start, end, b?.id)
+            ? 'Already reserved for these hours.'
+            : v?.capacity && Number(f.guests.value) > v.capacity
+              ? 'Guest count exceeds capacity.'
+              : '';
+    const note = form.querySelector('.slot-note');
+    note.textContent = [
+      warn,
+      v?.capacity ? 'Capacity ' + v.capacity : '',
+      v?.price != null ? 'Standard price ' + amount(v.price) : '',
+      '00:00 end means midnight.'
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    note.classList.toggle('invalid', !!warn);
+    for (const item of state.equipment) {
+      const free = capacityLeft(item, date, start, end, b?.id);
+      $('#free-' + item.id).textContent = free + ' available';
+      f['gear-' + item.id].max = String(Math.max(free, b?.gear[item.id] || 0));
+    }
+  };
+  form.addEventListener('input', refresh);
+  refresh();
+}
+function bookingPayload(v, b, token) {
+  const gear = Object.fromEntries(
+    state.equipment.map((i) => [i.id, Number(v['gear-' + i.id])]).filter(([, n]) => n > 0)
+  );
+  const money = paymentAmounts({ ...v, paid: b ? '0' : v.paid });
+  if (b && money.total_cents < b.paidCents)
+    throw Error('Refund the difference before reducing the total.');
+  return {
+    ...v,
+    id: b?.id,
+    revision: b?.revision,
+    token,
+    gear,
+    end: v.end === '00:00' ? '24:00' : v.end,
+    total: money.total_cents,
+    reservation: money.reservation_cents,
+    paid: money.paid_cents
+  };
+}
+function badge(b) {
+  const label = paymentState(b, ledger(b.id));
+  return `<span class="status ${{ 'Fully paid': 'confirmed', Partial: 'pending', Unpaid: 'cancelled', Refunded: 'refunded' }[label] || 'unknown'}">${label}</span>`;
+}
+function openMoney(b, refund) {
+  const token = crypto.randomUUID();
+  const max = refund ? b.paidCents : b.totalCents - (b.paidCents || 0);
+  dialog(
+    refund ? 'Record refund' : 'Record payment',
+    `<strong>${esc(b.reference)} · ${esc(b.customer)}</strong>
+ <div>${paymentSummary(b)}</div>${amountField('amount', refund ? 'Refund amount' : 'Amount received', max, true)}
+ ${methodField}${field('OR / reference number', 'receipt', 'text', '', 'maxlength="64"')}
+ ${!refund && !b.reservationCents && !b.paidCents ? '<label><input type="checkbox" name="deposit"> Reservation payment</label>' : ''}
+ <small>Records money already exchanged. No funds will be transferred.</small>`,
+    'Record',
+    async (v) => {
+      const cents = paymentAmounts({ total: v.amount }).total_cents;
+      if (!cents || cents > max)
+        throw Error('Enter an amount above zero and within the available balance.');
+      await runOp(
+        supabase.rpc('record_money', {
+          bid: b.id,
+          amount_in: refund ? -cents : cents,
+          method_in: v.method,
+          receipt_in: v.receipt,
+          request_in: token,
+          deposit: !!v.deposit
+        })
+      );
+      return refund ? 'Refund recorded' : 'Payment recorded';
+    }
+  );
+}
+const payActions = (b) =>
+  `${!b.archived && b.status !== 'Cancelled' && b.totalCents > b.paidCents ? action('pay', 'Add payment', b.id, 'primary') : ''}${admin() && !b.archived && b.paidCents > 0 ? action('refund', 'Refund', b.id) : ''}`;
+function paymentsView() {
+  return (
+    pageIntro(
+      'Payment register',
+      'Amounts include reservation payments. Open a booking for the full receipt history.'
+    ) +
+    `<div class="toolbar"><input id="table-search" class="search" placeholder="Search reference, OR or customer" aria-label="Search payments"><select id="pay-filter" aria-label="Payment status" class="btn btn-secondary">${choices(['All payments', 'Unpaid', 'Partial', 'Fully paid', 'Refunded', 'Unknown'])}</select></div>` +
+    grid(
+      ['Booking', 'Date', 'Status', 'Amount', 'Actions'],
+      state.bookings
+        .filter((b) => !b.archived)
+        .map((b) => [
+          `<strong>${esc(b.customer)}</strong>${b.reference} <small>${esc(b.name)} · ${esc(b.status)}</small><small>OR ${esc([...new Set([b.receipt, ...ledger(b.id).map((r) => r.receipt)].filter(Boolean))].join(', ') || '—')}</small>`,
+          b.date,
+          badge(b),
+          paymentSummary(b),
+          `<div class="ops">${payActions(b)}${action('info', 'History', b.id)}</div>`
+        ])
+    ) +
+    '<p id="no-results" class="empty" hidden>No matching payments.</p>'
+  );
+}
+function historyText(old, row) {
+  if (!old || !row) return '';
+  return Object.keys(row)
+    .filter(
+      (k) =>
+        !['revision', 'updated_at'].includes(k) && JSON.stringify(row[k]) !== JSON.stringify(old[k])
+    )
+    .map(
+      (k) =>
+        k.replaceAll('_', ' ') +
+        ' · ' +
+        String(typeof old[k] === 'object' ? JSON.stringify(old[k]) : old[k]) +
+        ' → ' +
+        String(typeof row[k] === 'object' ? JSON.stringify(row[k]) : row[k])
+    )
+    .join(' / ');
+}
+async function info(b) {
+  const data = await runOp(supabase.rpc('booking_history', { bid: b.id }));
+  const gear = state.equipment
+    .filter((i) => b.gear[i.id])
+    .map((i) => i.name + ' × ' + b.gear[i.id])
+    .join(', ');
+  preview(
+    b.reference,
+    `<div class="printable"><img src="/pasig.png" width="140" alt="Pasig"><h3>Maybunga Rainforest Park</h3>
+ <h2>Reservation · ${b.reference}</h2><strong>${esc(b.name)} · ${b.status}</strong>
+ <p>${esc(b.customer)} · ${esc(b.contact)}<br>${esc(b.facility)} · ${b.guests || '—'} guests<br>${b.date} · ${slot(b)}</p>
+ ${gear ? `<p>${esc(gear)} ${b.returned ? ' · Returned' : ''}</p>` : ''}
+ ${paymentSummary(b)}<p>Reservation payment ${amount(b.reservationCents)} · OR ${esc(b.receipt || '—')}</p>
+ <h3>Payment history</h3>${
+   ledger(b.id)
+     .map(
+       (r) =>
+         `<p>${timestamp(r.recorded)} · ${r.kind} · ${esc(r.method || '—')} · OR ${esc(r.receipt || '—')} · ${amount(r.amount)}</p>`
+     )
+     .join('') || '<p>No transactions recorded</p>'
+ }</div>
+ <div class="ops">${action('print', 'Print / Save PDF')}${payActions(b)}
+ ${!b.archived ? action('edit', 'Edit', b.id) : ''}
+ ${gear && !b.returned && !b.archived ? action('return', 'Mark returned', b.id) : ''}
+ ${['Completed', 'Cancelled'].includes(b.status) ? action('archive', b.archived ? 'Restore' : 'Archive', b.id) : ''}
+ ${b.archived && admin() && !ledger(b.id).length ? deleteButton('booking', b) : ''}</div>
+ <p>${esc(b.remarks)}</p><h3>Booking history</h3>${data.map((h) => `<p>${timestamp(h.moment)} · ${esc(h.staff_name)} · ${h.operation}<br><small>${esc(historyText(h.old_value, h.new_value))}</small></p>`).join('') || '<p>Predates activity tracking</p>'}`
+  );
+}
+
+let periodMode = 'Month',
+  reportDate = parkToday(),
+  kind = 'Bookings',
+  viewMode = 'Month',
+  inventoryDate = parkToday(),
+  archive = false;
+function report() {
+  const { start, end } = period(reportDate, periodMode);
+  const rows = reportData(kind, start, end, state);
+  return { title: kind + ' ' + start + ' to ' + end, rows };
+}
+function reportsView() {
+  const { rows, title } = report();
+  return (
+    pageIntro(
+      'Park reports',
+      'Events use reservation dates. Collections use payment dates in Manila. Undated opening balances are excluded.',
+      action('print', 'Print') + action('pdf', 'PDF') + action('excel', 'Excel', '', 'primary')
+    ) +
+    `<div class="toolbar"><select class="btn btn-secondary" id="report-kind" aria-label="Report">${choices(['Bookings', 'Cancelled', 'Equipment', ...(admin() ? ['Outstanding', 'Collections', 'Facilities', 'Staff transactions'] : [])], kind)}</select><select class="btn btn-secondary" id="period" aria-label="Period">${choices(['Day', 'Week', 'Month', 'Year'], periodMode)}</select><input class="search" aria-label="Reporting date" id="report-date" type="date" value="${reportDate}"></div>
+ <div class="printable"><div class="report-title"><img width="100" src="/pasig.png" alt="Pasig"><h2>Maybunga Rainforest Park · ${title}</h2></div>
+ ${grid(
+   rows[0],
+   rows.slice(1).map((row) => row.map(esc))
+ )}</div>`
+  );
+}
+function bookingAlerts() {
+  return state.bookings.filter(
+    (b) =>
+      active(b) &&
+      b.rawDate >= parkToday() &&
+      (b.status === 'Pending' || b.paidCents === null || b.paidCents < b.totalCents)
+  );
+}
+function alerts() {
+  preview(
+    'Booking reminders',
+    bookingAlerts()
+      .map(
+        (b) =>
+          `<div class="line"><div><strong>${esc(b.name)}</strong><small>${b.date} · ${slot(b)} · ${b.status}</small>${badge(b)}</div>${action('info', 'View', b.id)}</div>`
+      )
+      .join('') || empty('No pending bookings or upcoming balances.')
+  );
+}
+function notices() {
+  const n = bookingAlerts().length;
+  $('#alert-count').textContent = n || '';
+  $('#alerts').setAttribute('aria-label', n + ' booking reminders');
+}
+function searchAll() {
+  preview(
+    'Search the park',
+    '<input class="search" id="global-query" type="search" placeholder="Booking, customer, facility or equipment" aria-label="Search all records"><div id="found"></div>'
+  );
+  const input = $('#global-query');
+  const items = [
+    ...state.bookings.map((b) => [
+      b.reference +
+        ' · ' +
+        b.name +
+        ' · ' +
+        b.customer +
+        ' · ' +
+        b.facility +
+        ' · ' +
+        b.date +
+        ' ' +
+        b.contact +
+        ' ' +
+        b.receipt +
+        ' ' +
+        ledger(b.id)
+          .map((r) => r.receipt)
+          .join(' '),
+      'info',
+      b.id
+    ]),
+    ...state.customers.map((c) => [c.name + ' · ' + c.phone + ' ' + c.email, 'customers', c.name]),
+    ...state.equipment.map((i) => [i.name + ' · ' + i.stock + ' units', 'equipment', i.name]),
+    ...facilities.map((f) => [f, 'calendar', f])
+  ];
+  input.oninput = () => {
+    $('#found').innerHTML =
+      items
+        .filter(([text]) => text.toLowerCase().includes(input.value.trim().toLowerCase()))
+        .slice(0, 40)
+        .map(([text, op, id]) => `<div class="line">${esc(text)}${action(op, 'Open', id)}</div>`)
+        .join('') || empty('No results');
+  };
+  input.focus();
+  input.oninput();
+}
+function availability(date) {
+  return `<div class="availability">${facilities
+    .filter((f) => !calendarFacility || calendarFacility === f)
+    .map((f) => {
+      const note = closing(f, date);
+      const n = onDay(date).filter((b) => active(b) && b.facility === f).length;
+      return `<div><strong>${f}</strong><small>${note ? 'Closed · ' + esc(note.reason) : n ? n + ' reserved slot' + (n === 1 ? '' : 's') : 'Available'}</small></div>`;
+    })
+    .join('')}</div>`;
+}
+function scheduleExtra() {
+  const today = parkToday(),
+    month = today.slice(0, 7),
+    day = onDay(today).filter(active);
+  const collections = state.receipts.filter((r) => localDate(r.recorded) === today);
+  const popular = facilities
+    .map((f) => [
+      f,
+      state.bookings.filter(
+        (b) => b.rawDate.startsWith(month) && b.facility === f && b.status !== 'Cancelled'
+      ).length
+    ])
+    .sort((a, b) => b[1] - a[1]);
+  const months = Array.from({ length: 6 }, (_, i) => monthDays(today, i - 5).prefix);
+  const series = months.map((m) =>
+    total(state.receipts.filter((r) => localDate(r.recorded).startsWith(m)))
+  );
+  const outstanding = state.bookings.filter(
+    (b) => b.status !== 'Cancelled' && b.paidCents !== null && b.paidCents < b.totalCents
+  );
+  const free = facilities.filter(
+    (f) => !closing(f, today) && !day.some((b) => b.facility === f)
+  ).length;
+  const lines = (rows) =>
+    rows
+      .slice(0, 5)
+      .map(
+        (b) =>
+          `<div class="line"><div><strong>${esc(b.facility)} · ${esc(b.name)}</strong><small>${b.date} · ${slot(b)} · ${esc(b.customer)}</small>${badge(b)}</div>${action('info', 'View', b.id)}</div>`
+      )
+      .join('') || empty('No matching bookings');
+  return `<div class="kpis"><div><small>Today’s events</small><strong>${day.length}</strong></div><div><small>Unreserved today</small><strong>${free} / ${facilities.length}</strong></div>
+ ${admin() ? `<div><small>Net collected today</small><strong>${amount(total(collections))}</strong></div><div><small>Known balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong></div>` : ''}</div>
+ <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
+ <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts().filter((b) => b.paidCents === null || b.paidCents < b.totalCents))}</section></div>
+ <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2>${months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('')}</section>` : ''}
+ <section class="panel block"><h2>Most booked this month</h2>${popular
+   .slice(0, 4)
+   .map(([name, n]) => `<div class="line">${name}<strong>${n}</strong></div>`)
+   .join('')}</section></div>
+ <section class="panel block"><h2>Recent booking updates</h2>${lines([...state.bookings].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`;
+}
+function venuePage() {
+  return (
+    pageIntro(
+      'Park facilities',
+      'Set the standard booking price, guest limit and reservation rules.',
+      admin() ? action('block', 'Block dates', '', 'primary') : ''
+    ) +
+    grid(
+      [
+        'Facility',
+        'Guest limit',
+        'Standard price',
+        'Use',
+        'Today',
+        ...(admin() ? ['Actions'] : [])
+      ],
+      state.venues.map((v) => [
+        esc(v.name),
+        v.capacity || 'Not set',
+        v.price == null ? 'Not set' : amount(v.price),
+        v.single_use ? 'Exclusive' : 'Shared',
+        closing(v.name, parkToday())
+          ? 'Closed'
+          : onDay(parkToday()).filter((b) => active(b) && b.facility === v.name).length +
+            ' reservations',
+        ...(admin() ? [action('venue', 'Edit', v.name)] : [])
+      ])
+    ) +
+    `<h2 class="subheading">Park closures</h2>${grid(
+      ['Location', 'From', 'Through', 'Reason', ''],
+      state.closures.map((c) => [
+        esc(c.facility || 'Entire park'),
+        c.starts,
+        c.ends,
+        esc(c.reason),
+        admin() ? action('unblock', 'Reopen', c.id) : ''
+      ])
+    )}`
+  );
+}
+function editVenue(name) {
+  const v = venue(name);
+  dialog(
+    name,
+    field('Maximum guests per reservation', 'capacity', 'number', v.capacity, 'min="1"') +
+      amountField('price', 'Standard booking price', v.price) +
+      `<label><input name="exclusive" type="checkbox" ${v.single_use ? 'checked' : ''}> Exclusive · prevent overlapping reservations</label><small>Leave the price or capacity blank if unknown.</small>`,
+    'Save rules',
+    async (values) => {
+      await runOp(
+        supabase
+          .from('venues')
+          .update({
+            price: values.price ? paymentAmounts({ total: values.price }).total_cents : null,
+            capacity: values.capacity || null,
+            single_use: !!values.exclusive
+          })
+          .eq('name', name)
+          .select()
+          .single()
+      );
+      return 'Facility updated';
+    }
+  );
+}
+function blockDates() {
+  dialog(
+    'Block dates',
+    `<label class="field">Location<select name="facility"><option value="">Entire park</option>${facilityOptions()}</select></label>` +
+      field('From', 'starts', 'date', parkToday(), 'required') +
+      field('Through', 'ends', 'date', parkToday(), 'required') +
+      field('Reason', 'reason', 'text', '', 'required'),
+    'Block dates',
+    async (v) => {
+      if (v.ends < v.starts) throw Error('Choose an end date on or after the start date.');
+      await runOp(supabase.from('closures').insert({ ...v, facility: v.facility || null }));
+      return 'Closure scheduled';
+    }
+  );
+}
+function activityPage() {
+  return (
+    pageIntro('Staff activity', 'Changes are recorded automatically in Manila time.') +
+    '<input class="search" id="table-search" placeholder="Find a staff member or change" aria-label="Search activity">' +
+    grid(
+      ['When', 'Staff', 'Action', 'Record', 'Changes'],
+      state.activity.map((x) => {
+        const row = x.after_data || x.before_data;
+        return [
+          timestamp(x.at_time),
+          esc(x.staff || 'System'),
+          x.action + ' · ' + x.entity,
+          esc(
+            row.reference ||
+              getBooking(row.booking)?.reference ||
+              row.name ||
+              row.full_name ||
+              row.facility ||
+              x.subject
+          ),
+          esc(historyText(x.before_data, x.after_data) || row.event_name || row.kind || '—')
+        ];
+      })
+    )
+  );
+}
+function resetStaff(id) {
+  dialog(
+    'Reset employee password',
+    field(
+      'New password',
+      'password',
+      'password',
+      '',
+      'required minlength="10" autocomplete="new-password"'
+    ) +
+      field(
+        'Confirm new password',
+        'confirm',
+        'password',
+        '',
+        'required minlength="10" autocomplete="new-password"'
+      ),
+    'Reset password',
+    async (v) => {
+      if (v.password !== v.confirm) throw Error('Passwords do not match.');
+      const { data, error } = await supabase.functions.invoke('invite-employee', {
+        body: { reset: id, password: v.password }
+      });
+      if (error || !data?.reset)
+        throw Error(
+          'Password reset failed. Confirm the employee is active and use at least 10 characters.'
+        );
+      return 'Password reset';
+    }
+  );
+}
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-op]');
+  if (!button) return;
+  const { op, id } = button.dataset;
+  const b = getBooking(id);
+  button.disabled = true;
+  try {
+    if (op === 'search') searchAll();
+    if (op === 'alerts') alerts();
+    if (op === 'info') await info(b);
+    if (op === 'edit') openBooking(b);
+    if (['pay', 'refund'].includes(op)) openMoney(b, op === 'refund');
+    if (op === 'print') window.print();
+    if (['pdf', 'excel'].includes(op)) {
+      const { title, rows } = report();
+      const { downloadReport } = await import('./export.js');
+      await downloadReport(op, title, rows);
+    }
+    if (op === 'venue') editVenue(id);
+    if (op === 'block') blockDates();
+    if (op === 'reset') resetStaff(id);
+    if (op === 'access') {
+      const target = state.employees.find((e) => e.userId === id);
+      if (window.confirm((target.active ? 'Deactivate ' : 'Activate ') + target.name + '?'))
+        await commit(supabase.rpc('staff_state', { target: id, enabled: !target.active }));
+    }
+    if (op === 'unblock' && window.confirm('Remove this closure?'))
+      await commit(supabase.from('closures').delete().eq('id', id));
+    if (op === 'archive') await commit(changeBooking(b, { archived: !b.archived }));
+    if (
+      op === 'return' &&
+      window.confirm(
+        'Mark all assigned items returned? Record any missing or damaged units in Equipment.'
+      )
+    )
+      await commit(changeBooking(b, { return: true }));
+    if (op === 'archive-list') {
+      archive = !archive;
+      render();
+    }
+    if (op === 'mode') {
+      viewMode = id;
+      render();
+    }
+    if (['equipment', 'customers', 'calendar'].includes(op)) {
+      $('#app-dialog').close();
+      state.view = op;
+      if (op === 'calendar') calendarFacility = id;
+      render();
+      const q = $('#table-search') || $('#item-search');
+      if (q) {
+        q.value = id;
+        q.oninput();
+      }
+    }
+  } catch (error) {
+    showToast(error.message);
+    if ($('#app-dialog').open)
+      $('#app-dialog').insertAdjacentHTML(
+        'afterbegin',
+        `<p role="alert">${esc(error.message)}</p>`
+      );
+  } finally {
+    button.disabled = false;
+  }
+});
+function bindOps() {
+  notices();
+  for (const [id, fn] of Object.entries({
+    'report-kind': (v) => (kind = v),
+    period: (v) => (periodMode = v),
+    'report-date': (v) => (reportDate = v),
+    'inventory-day': (v) => (inventoryDate = v),
+    'jump-date': (v) => (selectedDay = v)
+  })) {
+    const el = $('#' + id);
+    if (el)
+      el.onchange = () => {
+        if (el.value) {
+          fn(el.value);
+          render();
+        }
+      };
+  }
+  document
+    .querySelectorAll('[data-navgroup]')
+    .forEach((n) => (n.hidden = n.dataset.navgroup === 'admin' && !admin()));
+}
+function paginate() {
+  const table = $('main tbody');
+  if (!table) return;
+  const visible = Array.from(table.rows).filter((row) => !row.hidden);
+  const prior = $('#pager');
+  prior?.remove();
+  if (visible.length <= 20) return;
+  const box = document.createElement('div');
+  box.id = 'pager';
+  box.className = 'ops pager';
+  table.closest('section').after(box);
+  let page = 0;
+  const draw = () => {
+    visible.forEach((row, i) => (row.hidden = Math.floor(i / 20) !== page));
+    box.innerHTML = `<button class="btn btn-secondary" ${page ? '' : 'disabled'}>Previous</button> <span>${page + 1} / ${Math.ceil(visible.length / 20)} · ${visible.length} records</span><button class="btn btn-secondary" ${(page + 1) * 20 >= visible.length ? 'disabled' : ''}>Next</button>`;
+    box.firstElementChild.onclick = () => {
+      page--;
+      draw();
+    };
+    box.lastElementChild.onclick = () => {
+      page++;
+      draw();
+    };
+  };
+  draw();
+}
+
 bootstrapAuth();

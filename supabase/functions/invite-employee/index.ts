@@ -22,13 +22,23 @@ Deno.serve(async (req) => {
     if (!user) return reply(401, { error: 'Sign in again' });
     const { data: profile } = await db.from('profiles').select('role').eq('id', user.id).single();
     if (profile?.role !== 'admin') return reply(403, { error: 'Admin access required' });
+    const { data: caller } = await db
+      .from('employees')
+      .select('active,role')
+      .eq('user_id', user.id)
+      .single();
+    if (!caller?.active || caller.role !== 'admin')
+      return reply(403, { error: 'Active administrator required' });
     const payload = await req.json();
     const name = String(payload.name ?? '').trim();
     const username = String(payload.username ?? '')
       .trim()
       .toLowerCase();
     const password = payload.password;
-    if (!name || name.length > 90 || !/^[a-z0-9][a-z0-9_-]{2,31}$/.test(username))
+    if (
+      !payload.reset &&
+      (!name || name.length > 90 || !/^[a-z0-9][a-z0-9_-]{2,31}$/.test(username))
+    )
       return reply(400, { error: 'Check the full name and username.' });
     if (
       typeof password !== 'string' ||
@@ -38,6 +48,24 @@ Deno.serve(async (req) => {
       return reply(400, {
         error: 'Use at least 10 characters and at most 72 bytes for the password.'
       });
+    if (payload.reset) {
+      const id = payload.reset;
+      if (typeof id !== 'string' || id === user.id || !/^[-0-9a-f]{36}$/i.test(id))
+        return reply(400, { error: 'Select an employee' });
+      const { data: staff } = await db
+        .from('employees')
+        .select('role,active')
+        .eq('user_id', id)
+        .single();
+      const { data: target } = await db.from('profiles').select('role').eq('id', id).single();
+      if (!staff?.active || staff.role !== 'employee' || target?.role !== 'employee')
+        return reply(403, { error: 'Only active employees can be reset' });
+      const { data: account, error: lookup } = await db.auth.admin.getUserById(id);
+      if (lookup || !account.user?.email?.endsWith('@staff.rave.invalid'))
+        return reply(403, { error: 'Use email recovery for this account' });
+      const { error: failed } = await db.auth.admin.updateUserById(id, { password });
+      return failed ? reply(400, { error: 'Reset failed' }) : reply(200, { reset: true });
+    }
     const { error } = await db.auth.admin.createUser({
       email: username + '@staff.rave.invalid',
       password,

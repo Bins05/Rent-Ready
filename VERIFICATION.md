@@ -1,42 +1,22 @@
-# Verification checklist
+# MRP verification checklist
 
-Verified on 14 November 2026 in `E:\RENT READY`.
+## Local checks
 
-## Automated repository proof
+Run `npm ci`, `npm run check`, and `npm run build`. The Node tests cover the calendar, payments, equipment availability, Manila reporting dates, and staff totals.
 
-| Check                      | Result                       |
-| -------------------------- | ---------------------------- |
-| Prettier formatting        | Pass                         |
-| ESLint static analysis     | Pass                         |
-| Node unit/repository tests | Pass: 14/14                  |
-| Vite production build      | Pass: 65 modules transformed |
-| npm high-severity audit    | Pass: 0 vulnerabilities      |
-| Supabase CLI               | Pass: 3.1.0 available        |
+Apply the migration chain to an isolated test database with Supabase Auth. Run the SQL checks with a test connection that can create the fixture users and switch to the authenticated role.
 
-The tests cover inclusive pricing, integer-centavo calculations, date overlap, per-day capacity, maintenance stock, non-reserving statuses, edit exclusion, status transitions, safe HTML, relational mappers, authentication input, and repository error propagation.
-
-Reproduce the frontend proof with:
-
-```powershell
-npm.cmd run check
-npm.cmd run build
-npm.cmd audit --audit-level=high
+```sh
+psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/operations.sql
 ```
 
-## Database proof boundary
+The SQL script rolls back its fixtures. It checks duplicate submissions, scheduling conflicts, adjacent bookings, stock limits, payments, refund permissions, closures, history, and staff deactivation. Use a disposable database since sequences may still advance on rollback.
 
-The versioned pgTAP suite checks the primary tenant tables, keys, RPCs, and operation-specific RLS policies. It was not executed on this machine because Docker is not installed and no linked hosted Supabase project was supplied.
+## Staging checks
 
-After Docker Desktop is running, execute:
-
-```powershell
-npm.cmd run supabase:start
-npm.cmd run supabase:reset
-npm.cmd run supabase:test
-```
-
-Do not treat the production database as approved until those commands pass and staging verifies two-business isolation, owner/manager/staff permissions, simultaneous booking confirmation, payment limits, invitation/account recovery, and private image access.
-
-## Manual browser acceptance
-
-Before launch, test both a narrow mobile viewport and desktop: sign up/sign in, create and switch businesses, invite roles, create equipment/customer/booking, confirm and advance a rental, record a payment, refresh persistence, upload an image, print/save a quotation, sign out, and verify a second tenant cannot access the first tenant's IDs or files.
+1. Sign in as an administrator and an employee in separate sessions. Check that only the administrator sees staff controls, activity logs, and financial reports.
+2. Create a booking with a customer, equipment, deposit, and OR number. Check its reference and balance in both sessions. Compare month, week, and day views on mobile and desktop.
+3. Try an overlapping reservation at an exclusive facility. Reschedule to an open slot. Confirm the other session updates and a stale edit cannot overwrite the change.
+4. Record a second payment and an administrator refund. Verify the ledger, outstanding balance, staff totals, print preview, PDF, and Excel exports.
+5. Return equipment and check availability. Complete or cancel the booking, archive it, and restore it.
+6. Use a disposable username account to check password reset, deactivation, and reactivation. Verify the activity history is preserved.
