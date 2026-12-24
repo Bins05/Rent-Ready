@@ -2122,7 +2122,7 @@ td small,
   background: #ebe4ff;
   color: #5c329c;
 }
-.status.unknown {
+.status.neutral {
   color: var(--muted);
   background: var(--canvas);
 }

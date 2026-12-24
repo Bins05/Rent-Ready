@@ -38,7 +38,8 @@ const state = {
   failed: []
 };
 
-const peso = (value) => `₱${value.toLocaleString('en-PH')}`;
+const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+const peso = (value) => currency.format(value);
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value) =>
   String(value ?? '').replace(
@@ -235,9 +236,9 @@ function listView(type) {
     .filter((b) => b.archived === archive)
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}</small>${i.receipt ? `<small class="receipt">OR #${escapeHtml(i.receipt)}</small>` : ''}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
- <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
+ <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i, true)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
     )
     .join('');
@@ -246,7 +247,7 @@ function listView(type) {
  <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
- <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment</th><th>Status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
+ <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment status</th><th>Booking status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
 }
 
 function customerView() {
@@ -438,11 +439,15 @@ function render() {
             cell.textContent.toLowerCase().includes(search.value.trim().toLowerCase())
           ) ||
         Boolean(venue?.value && row.dataset.facility !== venue.value) ||
-        Boolean(filter?.value && row.dataset.status !== filter.value) ||
+        Boolean(
+          filter?.value &&
+          (row.dataset.status ?? row.querySelector('[data-event-status]')?.textContent) !==
+            filter.value
+        ) ||
         Boolean(
           pay &&
           pay.value !== 'All payments' &&
-          row.querySelector('.status')?.textContent !== pay.value
+          row.querySelector('[data-payment-status]')?.textContent !== pay.value
         );
       if (!row.hidden) matches++;
     });
@@ -692,35 +697,56 @@ function showToast(message) {
   $('#toast-region').replaceChildren(node);
   setTimeout(() => node.remove(), 3200);
 }
-function paymentSummary(booking) {
+function receiptNumbers(b) {
+  const numbers = new Set(
+    [
+      b.receipt,
+      ...ledger(b.id)
+        .filter((r) => r.kind !== 'Refund')
+        .map((r) => r.receipt)
+    ].filter(Boolean)
+  );
+  return numbers.size ? `<small class="receipt">OR #${esc([...numbers].join(', #'))}</small>` : '';
+}
+function paymentSummary(booking, withBadge = false) {
   const paid = booking.paidCents;
   const remaining = paid === null ? null : booking.totalCents - paid;
   const label =
-    paid === null
-      ? 'Payment not recorded'
-      : remaining === 0
-        ? 'Paid in full'
-        : peso(remaining / 100) + ' balance';
+    booking.totalCents === 0
+      ? 'No charge'
+      : paid === null
+        ? 'Payment not recorded'
+        : remaining === 0
+          ? 'Paid in full'
+          : peso(remaining / 100) + ' balance';
   return `<span class="payment-summary"><strong>${peso(booking.total)} total</strong>
  ${paid === null ? '' : `<small>${peso(paid / 100)} paid</small>`}
- <small class="${paid !== null && !remaining ? 'settled' : ''}">${label}</small></span>`;
+ ${withBadge && (paid === null || !remaining) ? '' : `<small class="${paid !== null && !remaining ? 'settled' : ''}">${label}</small>`}</span>`;
 }
 function amountField(name, label, value, required = false) {
   return `<label class="field">${label} (₱)<input type="number" inputmode="decimal" name="${name}" min="0" max="21474836.47" step="0.01" value="${value == null ? '' : (value / 100).toFixed(2)}" ${required ? 'required' : ''} placeholder="0.00"></label>`;
 }
-function paymentFields(b) {
+function receiptField(value = '') {
+  return field(
+    'Cashier OR number',
+    'receipt',
+    'text',
+    value,
+    'maxlength="64" autocomplete="off" spellcheck="false" placeholder="Copy from the cashier’s receipt"'
+  );
+}
+function paymentFields() {
   return `<fieldset class="payments"><legend>Payment details</legend>
- ${amountField('total', 'Booking total', b?.totalCents, true)}
- ${methodField}<label class="field">OR number (optional)<input name="receipt" type="text" maxlength="64" value="${escapeHtml(b?.receipt)}" placeholder="Official receipt number"></label>
- ${amountField('reservation', 'Reservation payment', b?.reservationCents || null)}
- ${amountField('paid', 'Total paid', b?.paidCents)}
- <small>Total paid includes the reservation. ${b?.paidCents === null ? 'Enter 0 for an unpaid booking.' : 'Leave blank if only the reservation was paid.'}</small>
+ ${amountField('total', 'Booking total', null, true)}
+ ${methodField}${receiptField()}
+ ${amountField('reservation', 'Reservation payment', null)}
+ ${amountField('paid', 'Total paid', null)}
+ <small>Total paid includes the reservation. Leave both payment amounts blank if unverified. Enter 0 if unpaid.</small>
  <div class="payment-preview"><output aria-live="polite"></output><button type="button" class="btn btn-secondary" data-paid>Paid in full</button></div></fieldset>`;
 }
 function openBooking(booking) {
   const token = crypto.randomUUID();
   const editing = Boolean(booking);
-  const unknown = editing && booking.paidCents === null;
   const current = booking?.facility;
   const legacy = editing && !facilities.includes(current);
   const customerOptions = state.customers
@@ -760,9 +786,10 @@ function openBooking(booking) {
   const { total, paid, reservation } = form.elements;
   if (editing) {
     const showBalance = () =>
-      (form.querySelector('output').textContent = unknown
-        ? 'Payment not recorded'
-        : 'Balance ' + amount(Math.round(Number(total.value) * 100) - booking.paidCents));
+      (form.querySelector('output').textContent =
+        booking.paidCents === null
+          ? 'Payment not recorded'
+          : 'Balance ' + amount(Math.round(Number(total.value) * 100) - booking.paidCents));
     total.oninput = showBalance;
     showBalance();
     return;
@@ -780,19 +807,21 @@ function openBooking(booking) {
     try {
       const amounts = paymentAmounts(
         { total: total.value, reservation: reservation.value, paid: paid.value },
-        unknown
+        true
       );
       output.textContent =
-        amounts.paid_cents === null
-          ? 'Payment not recorded'
-          : `Paid ${peso(amounts.paid_cents / 100)} · Balance ${peso((amounts.total_cents - amounts.paid_cents) / 100)}`;
+        amounts.total_cents === 0
+          ? 'No charge'
+          : amounts.paid_cents === null
+            ? 'Payment not recorded'
+            : `Paid ${peso(amounts.paid_cents / 100)} · Balance ${peso((amounts.total_cents - amounts.paid_cents) / 100)}`;
     } catch (error) {
       output.classList.add('invalid');
       output.textContent = error.message;
     }
   };
   // Follow changes to the deposit until staff enter a separate cumulative payment.
-  let followsDeposit = booking?.paidCents == null || booking.paidCents === booking.reservationCents;
+  let followsDeposit = true;
   form.oninput = (event) => {
     if (event.target === paid) followsDeposit = !paid.value;
     if (event.target === reservation && followsDeposit) paid.value = reservation.value;
@@ -826,7 +855,9 @@ function dialog(title, fields, button, save) {
     alert.hidden = true;
     try {
       const values = Object.fromEntries(new FormData(form));
-      for (const field of form.querySelectorAll('input:not([type=password]):enabled')) {
+      for (const field of form.querySelectorAll(
+        'input:not([type=password]):not([type=checkbox]):enabled'
+      )) {
         values[field.name] = field.value.trim();
         if (field.required && !values[field.name])
           throw Error('Please fill in all required fields.');
@@ -1264,8 +1295,8 @@ function scheduleFields(b) {
 function bookingMoney(b) {
   if (!b) return paymentFields();
   return `<fieldset class="payments"><legend>Payment details</legend>${amountField('total', 'Booking total', b.totalCents, true)}
- ${field('OR number', 'receipt', 'text', b.receipt, 'maxlength="64"')}
- <small>Reservation ${amount(b.reservationCents)} · ${b.paidCents === null ? 'Payment not recorded' : amount(b.paidCents) + ' net paid'}. Add transactions in Payments. Original receipts stay in history.</small>
+ ${receiptField(b.receipt)}
+ <small>Reservation ${amount(b.reservationCents)} · ${b.paidCents === null ? 'Payment not recorded' : amount(b.paidCents) + ' net paid'}. An OR number alone does not record a payment. Enter amounts in Payments.</small>
  <output aria-live="polite"></output></fieldset>`;
 }
 function bindSchedule(form, b) {
@@ -1327,7 +1358,7 @@ function bookingPayload(v, b, token) {
   const gear = Object.fromEntries(
     state.equipment.map((i) => [i.id, Number(v['gear-' + i.id])]).filter(([, n]) => n > 0)
   );
-  const money = paymentAmounts({ ...v, paid: b ? '0' : v.paid });
+  const money = paymentAmounts({ ...v, paid: b ? '0' : v.paid }, true);
   if (b && money.total_cents < b.paidCents)
     throw Error('Refund the difference before reducing the total.');
   return {
@@ -1344,7 +1375,7 @@ function bookingPayload(v, b, token) {
 }
 function badge(b) {
   const label = paymentState(b, ledger(b.id));
-  return `<span class="status ${{ 'Fully paid': 'confirmed', Partial: 'pending', Unpaid: 'cancelled', Refunded: 'refunded' }[label] || 'unknown'}">${label}</span>`;
+  return `<span data-payment-status class="status ${{ 'Fully paid': 'confirmed', Partial: 'pending', Unpaid: 'cancelled', Refunded: 'refunded' }[label] || 'neutral'}">${label}</span>`;
 }
 function openMoney(b, refund) {
   const token = crypto.randomUUID();
@@ -1352,10 +1383,10 @@ function openMoney(b, refund) {
   dialog(
     refund ? 'Record refund' : 'Record payment',
     `<strong>${esc(b.reference)} · ${esc(b.customer)}</strong>
- <div>${paymentSummary(b)}</div>${amountField('amount', refund ? 'Refund amount' : 'Amount received', max, true)}
- ${methodField}${field('OR / reference number', 'receipt', 'text', '', 'maxlength="64"')}
+ <div>${paymentSummary(b)}</div>${amountField('amount', refund ? 'Refund amount' : 'Amount on this receipt', refund ? max : null, true)}
+ ${methodField}${refund ? field('Refund reference', 'receipt', 'text', '', 'maxlength="64"') : receiptField(!ledger(b.id).length ? b.receipt : '')}
  ${!refund && !b.reservationCents && !b.paidCents ? '<label><input type="checkbox" name="deposit"> Reservation payment</label>' : ''}
- <small>Records money already exchanged. No funds will be transferred.</small>`,
+ <small>${refund ? 'Record only a refund already issued.' : 'Enter only the amount on this receipt. Exclude payments already recorded.'}</small>`,
     'Record',
     async (v) => {
       const cents = paymentAmounts({ total: v.amount }).total_cents;
@@ -1368,31 +1399,41 @@ function openMoney(b, refund) {
           method_in: v.method,
           receipt_in: v.receipt,
           request_in: token,
-          deposit: !!v.deposit
+          deposit: v.deposit === 'on'
         })
       );
       return refund ? 'Refund recorded' : 'Payment recorded';
     }
   );
 }
-const payActions = (b) =>
-  `${!b.archived && b.status !== 'Cancelled' && b.totalCents > b.paidCents ? action('pay', 'Add payment', b.id, 'primary') : ''}${admin() && !b.archived && b.paidCents > 0 ? action('refund', 'Refund', b.id) : ''}`;
+function payActions(b) {
+  if (b.archived) return '';
+  const actions = [];
+  if (b.status !== 'Cancelled' && b.totalCents > (b.paidCents ?? 0)) {
+    actions.push(action('pay', 'Add payment', b.id, 'primary'));
+    if (b.paidCents === null && !ledger(b.id).length)
+      actions.push(action('unpaid', 'Mark unpaid', b.id));
+  }
+  if (admin() && b.paidCents > 0) actions.push(action('refund', 'Refund', b.id));
+  return actions.join('');
+}
 function paymentsView() {
   return (
     pageIntro(
       'Payment register',
-      'Amounts include reservation payments. Open a booking for the full receipt history.'
+      'Copy the OR number and amount from the cashier’s receipt. Completing a booking leaves its payment status unchanged.'
     ) +
-    `<div class="toolbar"><input id="table-search" class="search" placeholder="Search reference, OR or customer" aria-label="Search payments"><select id="pay-filter" aria-label="Payment status" class="btn btn-secondary">${choices(['All payments', 'Unpaid', 'Partial', 'Fully paid', 'Refunded', 'Unknown'])}</select></div>` +
+    `<div class="toolbar"><input id="table-search" class="search" placeholder="Search reference, OR or customer" aria-label="Search payments"><select id="status-filter" class="btn btn-secondary" aria-label="Booking status"><option value="">All bookings</option>${choices(bookingStatuses)}</select><select id="pay-filter" aria-label="Payment status" class="btn btn-secondary">${choices(['All payments', 'Not recorded', 'Unpaid', 'Partial', 'Fully paid', 'Refunded', 'No charge'])}</select></div>` +
     grid(
-      ['Booking', 'Date', 'Status', 'Amount', 'Actions'],
+      ['Booking', 'Date', 'Booking status', 'Payment status', 'Amount', 'Actions'],
       state.bookings
         .filter((b) => !b.archived)
         .map((b) => [
-          `<strong>${esc(b.customer)}</strong>${b.reference} <small>${esc(b.name)} · ${esc(b.status)}</small><small>OR ${esc([...new Set([b.receipt, ...ledger(b.id).map((r) => r.receipt)].filter(Boolean))].join(', ') || '—')}</small>`,
+          `<strong>${esc(b.customer)}</strong>${b.reference} <small>${esc(b.name)}</small>${receiptNumbers(b)}`,
           b.date,
+          `<span data-event-status class="status ${statusClass(b.status)}">${esc(b.status)}</span>`,
           badge(b),
-          paymentSummary(b),
+          paymentSummary(b, true),
           `<div class="ops">${payActions(b)}${action('info', 'History', b.id)}</div>`
         ])
     ) +
@@ -1478,7 +1519,8 @@ function bookingAlerts() {
     (b) =>
       active(b) &&
       b.rawDate >= parkToday() &&
-      (b.status === 'Pending' || b.paidCents === null || b.paidCents < b.totalCents)
+      b.totalCents > 0 &&
+      (b.paidCents === null || b.paidCents < b.totalCents)
   );
 }
 function availability(date) {
@@ -1525,7 +1567,7 @@ function scheduleExtra() {
   return `<div class="kpis"><div><small>Today’s events</small><strong>${day.length}</strong></div><div><small>Unreserved today</small><strong>${free} / ${facilities.length}</strong></div>
  ${admin() ? `<div><small>Net collected today</small><strong>${amount(total(collections))}</strong></div><div><small>Known balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong></div>` : ''}</div>
  <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
- <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts().filter((b) => b.paidCents === null || b.paidCents < b.totalCents))}</section></div>
+ <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts())}</section></div>
  <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2>${months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('')}</section>` : ''}
  <section class="panel block"><h2>Most booked this month</h2>${popular
    .slice(0, 4)
@@ -1679,6 +1721,13 @@ document.addEventListener('click', async (event) => {
   try {
     if (op === 'info') await info(b);
     if (op === 'edit') openBooking(b);
+    if (
+      op === 'unpaid' &&
+      window.confirm(
+        `Confirm that no payment has been received for ${b.reference}? No receipt will be created.`
+      )
+    )
+      await commit(changeBooking(b, { markUnpaid: true }));
     if (['pay', 'refund'].includes(op)) openMoney(b, op === 'refund');
     if (op === 'print') window.print();
     if (['pdf', 'excel'].includes(op)) {

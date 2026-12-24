@@ -48,3 +48,35 @@ test('staff totals separate refunds and reconcile to the collections report', ()
   assert.deepEqual(rows[2], ['Kim', 1, 35, 0, 35]);
   assert.equal(rows.at(-1).at(-1), report('Collections').at(-1).at(-1));
 });
+
+test('cashier totals determine payment status independently of booking status and OR number', () => {
+  for (const status of ['Pending', 'Confirmed', 'Completed', 'Cancelled']) {
+    const booking = { status, receipt: '0007-A', totalCents: 12500 };
+    for (const [paidCents, expected] of [
+      [null, 'Not recorded'],
+      [0, 'Unpaid'],
+      [2500, 'Partial'],
+      [12500, 'Fully paid']
+    ]) {
+      assert.equal(paymentState({ ...booking, paidCents }, []), expected);
+    }
+  }
+  assert.equal(paymentState({ totalCents: 0, paidCents: null }, []), 'No charge');
+});
+
+test('reports distinguish missing payments from confirmed zero receipts', () => {
+  const date = '2026-12-24';
+  const state = {
+    role: 'admin',
+    receipts: [],
+    bookings: [null, 0].map((paidCents) => ({
+      rawDate: date,
+      status: 'Completed',
+      totalCents: 12500,
+      paidCents
+    }))
+  };
+  const [, unverified, unpaid] = reportData('Outstanding', date, date, state);
+  assert.deepEqual(unverified.slice(-2), ['Not recorded', 'Not recorded']);
+  assert.deepEqual(unpaid.slice(-2), [0, 125]);
+});

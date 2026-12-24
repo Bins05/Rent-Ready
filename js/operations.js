@@ -28,7 +28,8 @@ export function reserved(rows, id, start = '00:00', end = '24:00') {
 }
 export const total = (rows) => rows.reduce((n, r) => n + r.amount, 0);
 export function paymentState(b, rows) {
-  if (b.paidCents === null) return 'Unknown';
+  if (b.totalCents === 0 && !rows.length) return 'No charge';
+  if (b.paidCents === null) return 'Not recorded';
   if (b.paidCents === 0 && rows.some((r) => r.amount < 0)) return 'Refunded';
   if (b.paidCents === b.totalCents) return 'Fully paid';
   return b.paidCents ? 'Partial' : 'Unpaid';
@@ -129,7 +130,9 @@ export function reportData(kind, start, end, state) {
     kind === 'Cancelled'
       ? b.status === 'Cancelled'
       : kind === 'Outstanding'
-        ? b.status !== 'Cancelled' && (b.paidCents === null || b.paidCents < b.totalCents)
+        ? b.status !== 'Cancelled' &&
+          b.totalCents > 0 &&
+          (b.paidCents === null || b.paidCents < b.totalCents)
         : true
   );
   const finance = state.role === 'admin' && kind !== 'Cancelled';
@@ -153,12 +156,14 @@ export function reportData(kind, start, end, state) {
       ...(finance
         ? [
             b.total,
-            b.paidCents === null ? 'Unknown' : b.paidCents / 100,
+            b.paidCents === null ? 'Not recorded' : b.paidCents / 100,
             b.status === 'Cancelled'
               ? '-'
-              : b.paidCents === null
-                ? 'Unknown'
-                : (b.totalCents - b.paidCents) / 100
+              : b.totalCents === 0
+                ? 0
+                : b.paidCents === null
+                  ? 'Not recorded'
+                  : (b.totalCents - b.paidCents) / 100
           ]
         : [])
     ])

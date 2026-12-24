@@ -27,6 +27,27 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; begin
  insert into public.closures(starts,ends,reason) values('2097-02-05','2097-02-06','Temporary');
  begin perform public.save_park_booking(p||jsonb_build_object('date','2097-02-05','token',gen_random_uuid()));raise exception 'closure';exception when others then if sqlerrm not like 'This facility is closed%' then raise;end if;end;
  if not exists(select from public.booking_history(b)) or not exists(select from public.staff_logins()) then raise exception 'missing history';end if;
+ -- Completing a booking or typing an OR number never creates a receipt.
+ p:=p||jsonb_build_object('status','completed','paid',null,'reservation',0,'receipt','000031-A','token',gen_random_uuid());
+ b:=public.save_park_booking(p);
+ select revision into strict v from public.bookings
+  where id=b and paid_cents is null and or_number='000031-A' and status='completed';
+ perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'markUnpaid',true));
+ if not exists(select from public.bookings where id=b and paid_cents=0)
+    or exists(select from public.receipts where booking=b) then raise exception 'zero created a receipt';end if;
+ perform public.record_money(b,4000,'Cash','000031-A',gen_random_uuid(),true);
+ perform public.record_money(b,6000,'Cash','000032-B',gen_random_uuid());
+ select revision into strict v from public.bookings where id=b and paid_cents=10000 and status='completed';
+ if (select count(*) from public.receipts where booking=b and receipt in ('000031-A','000032-B'))<>2
+ then raise exception 'missing cashier OR';end if;
+ begin
+  perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'markUnpaid',true));
+  raise exception 'paid booking reset';
+ exception when others then if sqlerrm not like 'Check the current payment%' then raise;end if;end;
+ begin
+  perform public.save_park_booking(p||jsonb_build_object('reservation',10,'token',gen_random_uuid()));
+  raise exception 'deposit without paid amount';
+ exception when others then if sqlerrm not like 'Check payments%' then raise;end if;end;
  perform public.staff_state(e,false);
  perform set_config('request.jwt.claim.sub',e::text,true);
  if public.park_member() or exists(select from public.bookings) then raise exception 'access remained';end if;
