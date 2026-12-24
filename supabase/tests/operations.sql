@@ -4,7 +4,7 @@ insert into auth.users(id,email,raw_app_meta_data) values ('aaaaaaaa-aaaa-aaaa-a
 update public.employees set role='admin' where email='admin@test.invalid';
 update public.profiles set role='admin' where id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
-do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; begin
+do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; c uuid; other uuid; q jsonb; begin
  select user_id into strict a from public.employees where user_id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' and active;
  select user_id into strict e from public.employees where user_id='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' and active;
  set local role authenticated;
@@ -13,22 +13,41 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; begin
  p:=jsonb_build_object('name','Schedule check','customer','Temporary','date','2097-02-03','facility','Rizal Pavilion','start','08:00','end','10:00','guests',1,'token',gen_random_uuid(),'reservation',3000,'paid',3000,'total',10000,'status','pending','remarks','','gear',jsonb_build_object(i::text,6),'method','Cash','receipt','0003');
  b:=public.save_park_booking(p);
  if public.save_park_booking(p)<>b then raise exception 'duplicate';end if;
- p:=p||jsonb_build_object('token',gen_random_uuid());
+ p:=p||jsonb_build_object('token',gen_random_uuid(),'receipt','0005');
  begin perform public.save_park_booking(p);raise exception 'collision';exception when others then if sqlerrm not like 'This facility already%' then raise;end if;end;
  begin perform public.save_park_booking(p||'{"facility":"Round Pool"}');raise exception 'stock';exception when others then if sqlerrm not like 'Not enough%' then raise;end if;end;
- perform public.save_park_booking(p||'{"start":"10:00","end":"12:00"}');
+ perform public.save_park_booking(p||'{"start":"10:00","end":"12:00","receipt":"0004"}');
+ begin perform public.record_money(b,100,'Cash',' 000 4 ',gen_random_uuid());raise exception 'duplicate receipt';exception when others then if sqlerrm not like 'Cashier OR already%' then raise;end if;end;
+ begin perform public.record_money(b,100,'Cash',' ',gen_random_uuid());raise exception 'missing receipt';exception when others then if sqlerrm not like 'Enter the cashier%' then raise;end if;end;
+ select customer_id,revision into strict c,v from public.bookings where id=b;
+ begin perform public.set_customer_archive(c,true);raise exception 'staff archive';exception when insufficient_privilege then null;when others then if sqlerrm not like 'Administrator%' then raise;end if;end;
+ begin perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'quick','completed'));raise exception 'completed early';exception when others then if sqlerrm not like 'Complete the booking%' then raise;end if;end;
+ perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'return',true));
+ select revision into strict v from public.bookings where id=b and returned;
+ begin perform public.save_park_booking(p||jsonb_build_object('id',b,'revision',v,'receipt','0003','facility','Round Pool','start','10:00','end','11:00'));raise exception 'reschedule over stock';exception when others then if sqlerrm not like 'Not enough%' then raise;end if;end;
  perform public.record_money(b,7000,'GCash','0007',gen_random_uuid());
  begin perform public.record_money(b,-100,'Cash',null,gen_random_uuid());raise exception 'staff refund';exception when others then if sqlerrm not like 'Refunds require%' then raise; end if;end;
  if exists(select from public.activity) then raise exception 'audit leaked';end if;
  perform set_config('request.jwt.claim.sub',a::text,true);
  perform public.record_money(b,-9000,'Cash','R01',gen_random_uuid());
- select revision into strict v from public.bookings where id=b and paid_cents=1000;
- perform public.save_park_booking(p||jsonb_build_object('id',b,'revision',v,'date','2097-02-04'));
+ select revision into strict v from public.bookings where id=b and paid_cents=1000 and or_number='0007';
+ perform public.save_park_booking(p||jsonb_build_object('id',b,'revision',v,'date','2097-02-04','receipt','0007'));
+ if (select returned from public.bookings where id=b) then raise exception 'stock not reserved again';end if;
+ update public.venues set single_use=false,occupancy_limit=10 where name='Round Pool';
+ q:=p||'{"facility":"Round Pool","guests":6,"gear":{},"receipt":"D1","paid":4000}';
+ other:=public.save_park_booking(q||jsonb_build_object('token',gen_random_uuid()));
+ if (select sum(amount) from public.receipts where booking=other)<>4000 then raise exception 'initial split';end if;
+ q:=q||'{"receipt":"","paid":0,"reservation":0}';
+ perform public.save_park_booking(q||jsonb_build_object('start','10:00','end','12:00','token',gen_random_uuid()));
+ q:=q||jsonb_build_object('start','09:00','end','11:00','token',gen_random_uuid());
+ begin perform public.save_park_booking(q);raise exception 'over peak';exception when others then if sqlerrm not like 'Check combined%' then raise;end if;end;
+ perform public.save_park_booking(q||'{"guests":4}');
+ begin update public.venues set occupancy_limit=9 where name='Round Pool';raise exception 'lower than peak';exception when others then if sqlerrm not like 'Check combined%' then raise;end if;end;
  insert into public.closures(starts,ends,reason) values('2097-02-05','2097-02-06','Temporary');
  begin perform public.save_park_booking(p||jsonb_build_object('date','2097-02-05','token',gen_random_uuid()));raise exception 'closure';exception when others then if sqlerrm not like 'This facility is closed%' then raise;end if;end;
  if not exists(select from public.booking_history(b)) or not exists(select from public.staff_logins()) then raise exception 'missing history';end if;
  -- Completing a booking or typing an OR number never creates a receipt.
- p:=p||jsonb_build_object('status','completed','paid',null,'reservation',0,'receipt','000031-A','token',gen_random_uuid());
+ p:=p||jsonb_build_object('date','2020-02-02','status','completed','paid',null,'reservation',0,'receipt','000031-A','token',gen_random_uuid());
  b:=public.save_park_booking(p);
  select revision into strict v from public.bookings
   where id=b and paid_cents is null and or_number='000031-A' and status='completed';
@@ -48,12 +67,17 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; begin
   perform public.save_park_booking(p||jsonb_build_object('reservation',10,'token',gen_random_uuid()));
   raise exception 'deposit without paid amount';
  exception when others then if sqlerrm not like 'Check payments%' then raise;end if;end;
- -- Removing the directory entry must not delete the paid reservation or its ledger.
+ -- Archiving the directory entry must not delete the paid reservation or its ledger.
  perform public.save_park_booking(jsonb_build_object('id',b,'revision',v,'archived',true));
- perform public.delete_customer((select customer_id from public.bookings where id=b));
- if not exists(select from public.bookings where id=b and archived and customer_id is null and paid_cents=10000)
+ update public.customers set phone='123-456' where id=c;
+ begin perform public.save_customer(' temporary ','','123456');raise exception 'duplicate customer';exception when others then if sqlerrm not like 'Matching customer%' then raise;end if;end;
+ perform public.set_customer_archive(c,true);
+ if not exists(select from public.customers where id=c and archived) then raise exception 'missing archived contact';end if;
+ begin delete from public.customers where id=c;raise exception 'hard delete';exception when insufficient_privilege then null;end;
+ perform public.set_customer_archive(c,false);
+ if not exists(select from public.bookings where id=b and archived and customer_id=c and paid_cents=10000)
     or (select sum(amount) from public.receipts where booking=b) is distinct from 10000
- then raise exception 'deleted customer changed booking or receipt history';end if;
+ then raise exception 'archived customer changed booking or receipt history';end if;
  perform public.staff_state(e,false);
  perform set_config('request.jwt.claim.sub',e::text,true);
  if public.park_member() or exists(select from public.bookings) then raise exception 'access remained';end if;

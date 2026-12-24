@@ -152,6 +152,16 @@
     <dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">
       <div id="dialog-content"></div>
     </dialog>
+    <dialog id="idle-warning" class="confirm-dialog" aria-labelledby="idle-title">
+      <div class="dialog-body">
+        <h2 id="idle-title">Still working?</h2>
+        <p>You’ll be signed out in <output></output> seconds. Unsaved changes will be lost.</p>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" data-exit>Sign out</button>
+        <button class="btn btn-primary" data-stay>Stay signed in</button>
+      </div>
+    </dialog>
     <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="confirm-title">
       <div class="dialog-head">
         <div>

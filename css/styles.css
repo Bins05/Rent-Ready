@@ -2419,3 +2419,82 @@ main .btn:disabled {
   margin-top: 4px;
   color: var(--ink);
 }
+.app-dialog:has(.slip),
+.app-dialog:has(.preview table) {
+  width: min(740px, calc(100% - 30px));
+}
+.slip header,
+.signatures {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  text-align: center;
+}
+.slip header {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  color: var(--brand);
+  font-size: 18px;
+}
+.signatures {
+  margin: 50px 0 12px;
+  break-inside: avoid;
+}
+.signatures span {
+  border-top: 1px solid currentColor;
+  padding: 6px 0;
+  flex: 1;
+  font-size: 13px;
+}
+#reconcile {
+  margin-bottom: 18px;
+}
+#reconcile .ops {
+  align-items: end;
+  gap: 12px;
+}
+#reconcile .field {
+  min-width: 0;
+}
+#idle-warning .dialog-actions {
+  flex-wrap: wrap;
+}
+@media screen and (max-width: 500px) {
+  .slip header img:last-child {
+    display: none;
+  }
+  #reconcile .field {
+    width: 100%;
+  }
+}
+@media print {
+  body:has(#idle-warning[open]) .printable,
+  body:has(#idle-warning[open]) .printable * {
+    display: none !important;
+  }
+  #app-dialog:has(.slip) {
+    width: 100%;
+    margin: 0;
+    max-width: none;
+    max-height: none;
+  }
+  #app-dialog:has(.slip) .dialog-head,
+  .preview:has(.slip) > :not(.slip) {
+    display: none;
+  }
+  .preview:has(.slip) {
+    padding: 0;
+  }
+  .printable.slip {
+    position: static;
+    line-height: 1.3;
+  }
+  .slip p {
+    margin: 7px 0;
+  }
+  .slip header img {
+    max-height: 52px;
+    width: auto;
+  }
+}

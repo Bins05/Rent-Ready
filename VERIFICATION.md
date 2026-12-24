@@ -20,3 +20,8 @@ The SQL script rolls back its fixtures. It checks duplicate submissions, schedul
 4. Record a second payment and an administrator refund. Verify the ledger, outstanding balance, staff totals, print preview, PDF, and Excel exports.
 5. Return equipment and check availability. Complete or cancel the booking, archive it, and restore it.
 6. Use a disposable username account to check password reset, deactivation, and reactivation. Verify the activity history is preserved.
+
+7. Verify duplicate or missing OR numbers are refused on positive payments. Confirm a split initial payment counts once and a refund retains the original OR.
+8. Try completing a future booking. Check a midnight end, a shared guest limit across back-to-back slots, and rescheduling returned gear when stock is unavailable.
+9. Edit and archive a customer, check Booking value and the archived history, then restore. Compare current and archived balances. Check the daily comparison with equal and unequal totals.
+10. Simulate an unavailable receipts table. Verify that totals are withheld until retry succeeds. Check the inactivity warning over an open form, continue once, and then allow the session to expire.

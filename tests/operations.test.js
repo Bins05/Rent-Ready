@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  sharedRemaining,
+  tooEarly,
+  matchingCustomer,
   dashboardBookings,
   reserved,
   period,
@@ -130,4 +133,89 @@ test('deleting a customer keeps the reservation and receipts while archiving hid
   assert.equal(report.at(-1).at(-1), 10000);
   const restored = { ...archived, archived: false, customerId: 'c' };
   assert.equal(dashboardBookings([restored], [{ id: 'c' }]).valueCents, 1000000);
+});
+
+test('completed starts at the Manila end time, including midnight', () => {
+  const now = Date.parse('2026-12-24T16:00:00Z');
+  for (const end of ['24:00', '00:00']) {
+    assert.equal(tooEarly('2026-12-24', end, now - 1), true);
+    assert.equal(tooEarly('2026-12-24', end, now), false);
+  }
+  assert.equal(tooEarly('2026-12-25', '08:00', now), true);
+});
+test('shared guest capacity uses peak concurrent occupancy and ignores the edited booking', () => {
+  const venue = { name: 'Pool', occupancy_limit: 20 };
+  const booking = {
+    facility: 'Pool',
+    status: 'Pending',
+    start: '08:00',
+    end: '10:00',
+    id: 'a',
+    guests: 8
+  };
+  const rows = [
+    booking,
+    { ...booking, id: 'b', start: '10:00', end: '12:00', guests: 12 },
+    { ...booking, id: 'c', archived: true }
+  ];
+  assert.equal(sharedRemaining(rows, venue, '09:00', '11:00'), 8);
+  assert.equal(sharedRemaining(rows, venue, '09:00', '11:00', 'b'), 12);
+  assert.equal(sharedRemaining(rows, venue, '12:00', '14:00'), 20);
+  assert.equal(sharedRemaining(rows, { ...venue, single_use: true }, '09:00', '11:00'), null);
+});
+test('directory matches normalized contact details and keeps archived history out of booking value', () => {
+  const c = {
+    id: 'a',
+    name: 'Example Guest',
+    phone: '123 456',
+    email: 'user@example.com',
+    archived: true
+  };
+  assert.equal(matchingCustomer([c], { name: 'Example   GUEST', phone: '123-456' }), c);
+  assert.equal(matchingCustomer([c], { name: 'Example Guest', email: 'USER@example.com' }), c);
+  assert.equal(matchingCustomer([c], c, 'a'), undefined);
+  const b = { customerId: 'a', totalCents: 45000, status: 'Confirmed' };
+  assert.deepEqual(dashboardBookings([b], [c]), { current: [b], valueCents: 0 });
+});
+test('current and archived receivables stay separate, including unverified payments', () => {
+  const date = '2026-12-24';
+  const booking = {
+    rawDate: date,
+    totalCents: 500,
+    paidCents: null,
+    status: 'Completed',
+    reference: 'B'
+  };
+  const bookings = [
+    booking,
+    { ...booking, reference: 'A', archived: true },
+    { ...booking, status: 'Cancelled' },
+    { ...booking, paidCents: 500 }
+  ];
+  const refs = (kind) =>
+    reportData(kind, date, date, { role: 'admin', bookings, receipts: [] })
+      .slice(1)
+      .map((r) => r[0]);
+  assert.deepEqual(refs('Outstanding'), ['B']);
+  assert.deepEqual(refs('Archived balances'), ['A']);
+});
+test('daily totals separate refunds and deposits, with and without a cashier comparison', () => {
+  const date = '2026-12-24';
+  const receipts = [
+    ['Reservation', 5000],
+    ['Payment', 4000],
+    ['Refund', -300]
+  ].map(([kind, amount]) => ({ kind, amount, receipt: kind, recorded: '2026-12-24T01:00:00Z' }));
+  const state = { receipts, bookings: [], employees: [] };
+  const rows = reportData('Daily reconciliation', date, date, state, { gross: 9000, refunds: 200 });
+  assert.deepEqual(
+    rows.slice(-3).map((r) => r.slice(-3)),
+    [
+      [90, 90, 0],
+      [3, 2, 1],
+      [87, 88, -1]
+    ]
+  );
+  assert.equal(reportData('Daily reconciliation', date, date, state).at(-1).at(-1), 'Check');
+  assert.deepEqual(reportData('Collections', date, date, state)[3].slice(5, 7), ['', 'Refund']);
 });

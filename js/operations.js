@@ -13,11 +13,11 @@ export const shift = (day, n) =>
 export const weekStart = (day) => shift(day, -new Date(day).getUTCDay());
 export const active = (b) => !b.archived && ['Pending', 'Confirmed'].includes(b.status);
 
-// Deleting a contact clears customer_id without cancelling the reservation.
+// Archived and previously deleted contacts do not contribute to booking value.
 // Keep those bookings on the schedule, but exclude them from customer value.
 export function dashboardBookings(bookings, customers) {
   const current = bookings.filter((b) => !b.archived);
-  const ids = new Set(customers.map((customer) => customer.id));
+  const ids = new Set(customers.filter((c) => !c.archived).map((customer) => customer.id));
   const valueCents = current.reduce((sum, b) => {
     if (!b.customerId || !ids.has(b.customerId)) return sum;
     return b.status === 'Confirmed' || b.status === 'Completed' ? sum + b.totalCents : sum;
@@ -66,12 +66,85 @@ export function period(day, mode) {
           : day;
   return { start, end };
 }
-export function reportData(kind, start, end, state) {
+export function sharedRemaining(rows, venue, start, end, id) {
+  if (!venue?.occupancy_limit || venue.single_use || !start || !end || start >= end) return null;
+  const busy = rows.filter(
+    (b) => b.id !== id && b.facility === venue.name && active(b) && overlaps(b, { start, end })
+  );
+  if (busy.some((b) => !b.guests)) return 0;
+  const peak = Math.max(
+    0,
+    ...busy.map((b) =>
+      busy.reduce((n, r) => n + (r.start <= b.start && b.start < r.end ? r.guests : 0), 0)
+    )
+  );
+  return venue.occupancy_limit - peak;
+}
+
+export const tooEarly = (date, end, now = Date.now()) => {
+  if (!date || !end) return false;
+  const midnight = ['00:00', '24:00'].includes(end);
+  const finish = midnight ? shift(date, 1) + 'T00:00' : date + 'T' + end;
+  return Date.parse(finish + ':00+08:00') > now;
+};
+
+export const unresolved = (b) =>
+  b.status !== 'Cancelled' &&
+  b.totalCents > 0 &&
+  (b.paidCents === null || b.paidCents < b.totalCents);
+
+export function matchingCustomer(rows, { name, email, phone }, id) {
+  const clean = (value) => (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const digits = (value) => (value || '').replace(/\D/g, '');
+  return rows.find(
+    (c) =>
+      c.id !== id &&
+      clean(c.name) === clean(name) &&
+      ((clean(email) && clean(c.email) === clean(email)) ||
+        (digits(phone) && digits(c.phone) === digits(phone)) ||
+        (!clean(email) && !digits(phone) && !clean(c.email) && !digits(c.phone)))
+  );
+}
+
+export function reportData(kind, start, end, state, cashier = {}) {
   const inside = (d) => d >= start && d <= end;
   const rows = state.bookings.filter((b) => inside(b.rawDate));
   const receipts = state.receipts.filter((r) => inside(localDate(r.recorded)));
   const ref = (id) => state.bookings.find((b) => b.id === id)?.reference || '';
   const employee = (id) => state.employees.find((e) => e.userId === id)?.name || 'Former staff';
+  if (kind === 'Daily reconciliation') {
+    const deposits = total(receipts.filter((r) => r.kind === 'Reservation'));
+    const payments = total(receipts.filter((r) => r.kind === 'Payment'));
+    const refunds = -total(receipts.filter((r) => r.amount < 0)) || 0;
+    const comparison = (label, system, actual) => [
+      label,
+      '',
+      '',
+      system / 100,
+      actual == null ? 'Not entered' : actual / 100,
+      actual == null ? 'Check' : (system - actual) / 100
+    ];
+    return [
+      ['Entry', 'Booking', 'OR / refund ref.', 'System PHP', 'Cashier PHP', 'Difference PHP'],
+      ...receipts.map((r) => [
+        r.kind,
+        ref(r.booking),
+        r.receipt || 'Missing',
+        r.amount / 100,
+        '',
+        ''
+      ]),
+      ['Reservation payments', '', '', deposits / 100, '', ''],
+      ['Other payments', '', '', payments / 100, '', ''],
+      comparison('Gross receipts', deposits + payments, cashier.gross),
+      comparison('Refunds issued', refunds, cashier.refunds),
+      comparison(
+        'Net collections',
+        total(receipts),
+        cashier.gross == null || cashier.refunds == null ? null : cashier.gross - cashier.refunds
+      )
+    ];
+  }
   if (kind === 'Staff transactions') {
     const byStaff = new Map();
     for (const receipt of receipts) {
@@ -93,18 +166,19 @@ export function reportData(kind, start, end, state) {
   }
   if (kind === 'Collections')
     return [
-      ['Recorded', 'Reference', 'Facility', 'Staff', 'Type', 'OR', 'Method', 'PHP'],
+      ['Recorded', 'Reference', 'Facility', 'Staff', 'Type', 'OR', 'Refund ref.', 'Method', 'PHP'],
       ...receipts.map((r) => [
         timestamp(r.recorded),
         ref(r.booking),
         r.facility,
         employee(r.actor),
         r.kind,
-        r.receipt || '',
+        r.amount > 0 ? r.receipt || 'Missing' : '',
+        r.amount < 0 ? r.receipt || 'Missing' : '',
         r.method,
         r.amount / 100
       ]),
-      ['Net collections', '', '', '', '', '', '', total(receipts) / 100]
+      ['Net collections', '', '', '', '', '', '', '', total(receipts) / 100]
     ];
   if (kind === 'Facilities')
     return [
@@ -142,10 +216,8 @@ export function reportData(kind, start, end, state) {
   const results = rows.filter((b) =>
     kind === 'Cancelled'
       ? b.status === 'Cancelled'
-      : kind === 'Outstanding'
-        ? b.status !== 'Cancelled' &&
-          b.totalCents > 0 &&
-          (b.paidCents === null || b.paidCents < b.totalCents)
+      : ['Outstanding', 'Archived balances'].includes(kind)
+        ? Boolean(b.archived) === (kind === 'Archived balances') && unresolved(b)
         : true
   );
   const finance = state.role === 'admin' && kind !== 'Cancelled';
