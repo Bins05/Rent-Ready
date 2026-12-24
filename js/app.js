@@ -1481,65 +1481,6 @@ function bookingAlerts() {
       (b.status === 'Pending' || b.paidCents === null || b.paidCents < b.totalCents)
   );
 }
-function alerts() {
-  preview(
-    'Booking reminders',
-    bookingAlerts()
-      .map(
-        (b) =>
-          `<div class="line"><div><strong>${esc(b.name)}</strong><small>${b.date} · ${slot(b)} · ${b.status}</small>${badge(b)}</div>${action('info', 'View', b.id)}</div>`
-      )
-      .join('') || empty('No pending bookings or upcoming balances.')
-  );
-}
-function notices() {
-  const n = bookingAlerts().length;
-  $('#alert-count').textContent = n || '';
-  $('#alerts').setAttribute('aria-label', n + ' booking reminders');
-}
-function searchAll() {
-  preview(
-    'Search the park',
-    '<input class="search" id="global-query" type="search" placeholder="Booking, customer, facility or equipment" aria-label="Search all records"><div id="found"></div>'
-  );
-  const input = $('#global-query');
-  const items = [
-    ...state.bookings.map((b) => [
-      b.reference +
-        ' · ' +
-        b.name +
-        ' · ' +
-        b.customer +
-        ' · ' +
-        b.facility +
-        ' · ' +
-        b.date +
-        ' ' +
-        b.contact +
-        ' ' +
-        b.receipt +
-        ' ' +
-        ledger(b.id)
-          .map((r) => r.receipt)
-          .join(' '),
-      'info',
-      b.id
-    ]),
-    ...state.customers.map((c) => [c.name + ' · ' + c.phone + ' ' + c.email, 'customers', c.name]),
-    ...state.equipment.map((i) => [i.name + ' · ' + i.stock + ' units', 'equipment', i.name]),
-    ...facilities.map((f) => [f, 'calendar', f])
-  ];
-  input.oninput = () => {
-    $('#found').innerHTML =
-      items
-        .filter(([text]) => text.toLowerCase().includes(input.value.trim().toLowerCase()))
-        .slice(0, 40)
-        .map(([text, op, id]) => `<div class="line">${esc(text)}${action(op, 'Open', id)}</div>`)
-        .join('') || empty('No results');
-  };
-  input.focus();
-  input.oninput();
-}
 function availability(date) {
   return `<div class="availability">${facilities
     .filter((f) => !calendarFacility || calendarFacility === f)
@@ -1736,8 +1677,6 @@ document.addEventListener('click', async (event) => {
   const b = getBooking(id);
   button.disabled = true;
   try {
-    if (op === 'search') searchAll();
-    if (op === 'alerts') alerts();
     if (op === 'info') await info(b);
     if (op === 'edit') openBooking(b);
     if (['pay', 'refund'].includes(op)) openMoney(b, op === 'refund');
@@ -1773,17 +1712,6 @@ document.addEventListener('click', async (event) => {
       viewMode = id;
       render();
     }
-    if (['equipment', 'customers', 'calendar'].includes(op)) {
-      $('#app-dialog').close();
-      state.view = op;
-      if (op === 'calendar') calendarFacility = id;
-      render();
-      const q = $('#table-search') || $('#item-search');
-      if (q) {
-        q.value = id;
-        q.oninput();
-      }
-    }
   } catch (error) {
     showToast(error.message);
     if ($('#app-dialog').open)
@@ -1796,7 +1724,6 @@ document.addEventListener('click', async (event) => {
   }
 });
 function bindOps() {
-  notices();
   for (const [id, fn] of Object.entries({
     'report-kind': (v) => (kind = v),
     period: (v) => (periodMode = v),
