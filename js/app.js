@@ -4,7 +4,7 @@ import {
   tooEarly,
   unresolved,
   matchingCustomer,
-  localDate,
+  dashboardCollections,
   timestamp,
   shift,
   weekStart,
@@ -12,7 +12,6 @@ import {
   active,
   overlaps,
   reserved,
-  total,
   paymentState,
   dashboardBookings,
   period,
@@ -1681,7 +1680,7 @@ function availability(date) {
 function scheduleExtra(current, today) {
   const month = today.slice(0, 7);
   const day = current.filter((b) => b.rawDate === today && active(b));
-  const collections = state.receipts.filter((r) => localDate(r.recorded) === today);
+  const collections = admin() ? dashboardCollections(state, today) : null;
   const popular = facilities
     .map((f) => [
       f,
@@ -1691,9 +1690,7 @@ function scheduleExtra(current, today) {
     ])
     .sort((a, b) => b[1] - a[1]);
   const months = Array.from({ length: 6 }, (_, i) => monthDays(today, i - 5).prefix);
-  const series = months.map((m) =>
-    total(state.receipts.filter((r) => localDate(r.recorded).startsWith(m)))
-  );
+  const series = months.map((m) => collections?.byMonth.get(m) ?? 0);
   const unknown = current.filter((b) => unresolved(b) && b.paidCents === null);
   const archivedDue = state.bookings.filter((b) => b.archived && unresolved(b));
   const outstanding = current.filter(
@@ -1711,10 +1708,10 @@ function scheduleExtra(current, today) {
       )
       .join('') || empty('No matching bookings');
   return `<div class="kpis"><div><small>Today’s events</small><strong>${day.length}</strong></div><div><small>Unreserved today</small><strong>${free} / ${facilities.length}</strong></div>
- ${admin() ? `<div><small>Net collected today</small><strong>${amount(total(collections))}</strong></div><div><small>Current balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong><small>${unknown.length} unverified · ${archivedDue.length} archived to review</small></div>` : ''}</div>
+ ${admin() ? `<div><small>Net collected today</small><strong>${collections ? amount(collections.todayCents) : '—'}</strong></div><div><small>Current balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong><small>${unknown.length} unverified · ${archivedDue.length} archived to review</small></div>` : ''}</div>
  <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
  <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts(current, today))}</section></div>
- <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2>${months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('')}</section>` : ''}
+ <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2><p class="muted">Current bookings with linked customers. For all receipts, open <a href="#" data-view="reports">Reports</a> → Collections.</p>${collections ? months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('') : empty('Unable to verify collections.')}</section>` : ''}
  <section class="panel block"><h2>Most booked this month</h2>${popular
    .slice(0, 4)
    .map(([name, n]) => `<div class="line">${name}<strong>${n}</strong></div>`)
