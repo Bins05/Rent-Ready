@@ -9,7 +9,7 @@ do $$
 declare
  a uuid:='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; e uuid:='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
  b uuid; c uuid; i uuid; rid uuid; k uuid; q jsonb; p jsonb; r jsonb;
- d date:=mrp_private.today(); sid uuid:=gen_random_uuid(); second_sid uuid:=gen_random_uuid();
+ retired text; d date:=mrp_private.today(); sid uuid:=gen_random_uuid(); second_sid uuid:=gen_random_uuid();
 begin
  insert into auth.sessions(id,user_id) values(sid,a),(second_sid,e);
  perform set_config('request.jwt.claim.sub',a::text,true);
@@ -28,12 +28,10 @@ begin
  perform set_config('request.jwt.claim.sub',e::text,true);
  c:=public.save_customer('Example','','');
  insert into public.equipment(name,stock,owner_id) values('Table',10,e) returning id into i;
- perform public.park_action('wait',jsonb_build_object('id',c,'note','Class','facility','Rizal Pavilion','due',d,'start','08:00','end','10:00','quantity',5));
- k:=(public.park_overview()->'queue'->0->>'id')::uuid;
- p:=jsonb_build_object('customerId',c,'name','Class','remarks','','facility','Rizal Pavilion','date',d,'start','08:00','end','10:00','guests',5,'token',gen_random_uuid(),'total',10000,'reservation',0,'paid',0,'status','confirmed','gear',jsonb_build_object(i::text,3),'method','Cash','occurrences',2,'queueId',k);
+ p:=jsonb_build_object('customerId',c,'name','Class','remarks','','facility','Rizal Pavilion','date',d,'start','08:00','end','10:00','guests',5,'token',gen_random_uuid(),'total',10000,'reservation',0,'paid',0,'status','confirmed','gear',jsonb_build_object(i::text,3),'method','Cash','occurrences',2);
  begin perform public.save_park_booking(p); raise exception 'approval';exception when others then if sqlerrm not like 'Administrator approval%' then raise;end if;end;
  b:=public.save_park_booking(p||'{"status":"pending"}');
- if (select count(*) from public.bookings where series_id is not null)<>2 or public.park_overview()->'queue'<>'[]' then raise exception 'series';end if;
+ if (select count(*) from public.bookings where series_id is not null)<>2 then raise exception 'series';end if;
  perform set_config('request.jwt.claim.sub',a::text,true);
  select jsonb_build_object('id',id,'revision',revision,'quick','confirmed') into q from public.bookings where id=b;
  perform public.save_park_booking(q);
@@ -51,11 +49,18 @@ begin
  perform public.park_action('upload',jsonb_build_object('id',rid,'booking',b,'filename','test.jpg','mime','image/jpeg','content','/9j/2Q=='));
  k:=(public.park_overview()->'files'->0->>'id')::uuid;
  if public.park_file(k)->>'content' is distinct from '/9j/2Q==' then raise exception 'attachment';end if;
- perform public.park_action('correction',jsonb_build_object('id',rid,'note','Wrong amount'));
- k:=(public.park_overview()->'reviews'->0->>'id')::uuid;
  perform set_config('request.jwt.claim.sub',a::text,true);
- perform public.park_action('decide',jsonb_build_object('id',k,'decision','Approved'));
- if (select sum(amount) from public.receipts where booking=b)<>0 then raise exception 'reversal';end if;
+ foreach retired in array array['wait','remove','correction','decide'] loop
+  begin
+   perform public.park_action(retired,jsonb_build_object('id',rid,'note','Test'));
+   raise exception 'Retired command still active';
+  exception when others then if sqlerrm <> 'Unknown operation.' then raise;end if;end;
+ end loop;
+ begin perform public.save_park_booking(p||jsonb_build_object('queueId',gen_random_uuid()));raise exception 'stale booking';
+ exception when others then if sqlerrm not like 'Refresh%' then raise;end if;end;
+ if (public.park_overview()-array['rights','approval','stock','files','closed']) <> '{}'::jsonb then raise exception 'unexpected overview data';end if;
+ perform public.record_money(b,-5000,'Cash','Refund 001',gen_random_uuid());
+ if (select sum(amount) from public.receipts where booking=b)<>0 then raise exception 'refund';end if;
  perform public.park_action('close',jsonb_build_object('due',d,'gross',5000,'refunds',5000));
  begin perform public.record_money(b,100,'Cash','002',gen_random_uuid());raise exception 'close';exception when others then if sqlerrm not like 'The cashier day%' then raise;end if;end;
  select jsonb_build_object('id',id,'revision',revision,'moveTo',d+14) into q from public.bookings where id<>b;

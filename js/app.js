@@ -261,7 +261,7 @@ function listView(type) {
     .join('');
   return `<div class="page-intro"><div><h2>${archive ? 'Archived bookings' : 'Facility bookings'}</h2><p class="muted">${state.bookings.filter((b) => b.archived === archive).length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
  <div class="ops">${action('archive-list', archive ? 'Current bookings' : 'Archive')}<button class="btn btn-primary" data-action="new-booking">+ New booking</button></div></div>
- ${wf.queue()}<div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment status</th><th>Booking status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
@@ -555,7 +555,7 @@ function adminPanel() {
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div>${wf.security()}<section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>`;
+  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>${wf.recovery()}`;
 }
 
 let revision = 0;
@@ -914,7 +914,7 @@ function paymentFields() {
  <small>A cashier OR is required for any payment. Total paid includes the reservation. Leave both payment amounts blank if unverified. Enter 0 if unpaid.</small>
  <div class="payment-preview"><output aria-live="polite"></output><button type="button" class="btn btn-secondary" data-paid>Paid in full</button></div></fieldset>`;
 }
-function openBooking(booking, wait) {
+function openBooking(booking) {
   if (!wf.can('booking')) return showToast('Your role has view-only booking access.');
   const token = crypto.randomUUID();
   const editing = Boolean(booking);
@@ -951,7 +951,6 @@ function openBooking(booking, wait) {
         supabase.rpc('save_park_booking', {
           p: {
             ...bookingPayload(v, booking, token),
-            queueId: wait?.id,
             reason: v.reason,
             occurrences: v.occurrences,
             interval: v.interval,
@@ -995,20 +994,6 @@ function openBooking(booking, wait) {
     f.customerId.value = state.customers.find((c) => !c.archived)?.id || '';
     f.customerId.required = true;
     f.customerId.onchange();
-  }
-  if (wait) {
-    for (const [k, value] of Object.entries({
-      customerId: wait.customer,
-      name: wait.title,
-      date: wait.day,
-      facility: wait.facility,
-      start: wait.starts.slice(0, 5),
-      end: wait.ends.startsWith('24:') ? '00:00' : wait.ends.slice(0, 5),
-      guests: wait.guests
-    }))
-      f[k].value = value;
-    f.customerId.onchange();
-    f.facility.onchange();
   }
   const { total, paid, reservation } = form.elements;
   if (!editing && (!wf.can('payment') || state.overview.closed.includes(parkToday()))) {
@@ -1792,7 +1777,6 @@ function paymentsView() {
       'Payment register',
       'Copy the OR number and amount from the cashier’s receipt. Completing a booking leaves its payment status unchanged.'
     ) +
-    wf.reviews() +
     (state.overview.closed.includes(parkToday())
       ? '<p class="panel block">Cashier day closed.</p>'
       : '') +
@@ -2320,7 +2304,6 @@ const wf = createWorkflows({
   amount,
   render,
   updateAccount,
-  openBooking,
   showToast,
   changeBooking
 });

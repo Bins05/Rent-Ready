@@ -55,7 +55,6 @@ export function createWorkflows({
   amount,
   render,
   updateAccount,
-  openBooking,
   showToast,
   changeBooking
 }) {
@@ -64,11 +63,9 @@ export function createWorkflows({
   const call = (cmd, p) => db.rpc('park_action', { cmd, p });
   const save = (cmd, p, msg = 'Saved') => runOp(call(cmd, p)).then(() => msg);
   const emp = (id) => state.employees.find((e) => e.userId === id);
-  const person = (id) => emp(id)?.name || 'Staff';
   const event = (id) => state.bookings.find((b) => b.id === id);
   const item = (id) => state.equipment.find((i) => i.id === id)?.name || 'Equipment';
   const receipt = (id) => state.receipts.find((r) => r.id === id);
-  const customer = (id) => state.customers.find((c) => c.id === id)?.name || 'Archived';
   const button = (op, label, id = '', style) => action('wf-' + op, label, id, style);
   const note = (label) => field(label, 'note', 'text', '', 'required maxlength="300"');
   const today = parkToday;
@@ -134,30 +131,6 @@ export function createWorkflows({
       )
     );
   }
-  function queue() {
-    return panel(
-      'Waitlist (' + data().queue.length + ')',
-      '<p class="muted">Keep requests here when a time slot is full. If it opens up, choose Create booking to check availability and reserve it.</p>' +
-        (can('booking') ? button('wait', 'Join waitlist') : '') +
-        list(
-          data().queue.map((q) =>
-            line(
-              q.title + ' · ' + customer(q.customer),
-              q.facility +
-                ' · ' +
-                q.day +
-                ' · ' +
-                q.starts.slice(0, 5) +
-                ' – ' +
-                q.ends.slice(0, 5),
-              can('booking')
-                ? button('promote', 'Create booking', q.id) + button('remove', 'Remove', q.id)
-                : ''
-            )
-          )
-        )
-    );
-  }
   function bookingTools(b) {
     const files = data().files.filter((f) => f.booking === b.id);
     return `<img class="verify-code" alt="Staff verification QR" data-qr="${b.id}" hidden>
@@ -172,10 +145,7 @@ export function createWorkflows({
           line(
             (r.amount > 0 ? 'OR ' : 'Reference ') + (r.receipt || '—'),
             r.kind + ' · ' + amount(r.amount),
-            can('payment')
-              ? button('proof', 'Receipt image', r.id) +
-                  (r.amount > 0 ? button('correct', 'Request reversal', r.id) : '')
-              : ''
+            can('payment') ? button('proof', 'Receipt image', r.id) : ''
           )
         ),
       'No receipts.'
@@ -207,31 +177,6 @@ export function createWorkflows({
   ${admin() ? panel('Inventory adjustment history', list(state.activity.filter((a) => a.entity === 'equipment').map((a) => line(a.after_data?.name || a.before_data?.name, [timestamp(a.at_time), a.staff, 'Stock ' + (a.before_data?.stock ?? 0) + ' → ' + (a.after_data?.stock ?? 0), 'Damaged ' + (a.after_data?.damaged ?? 0), 'Missing ' + (a.after_data?.missing ?? 0)].join(' · '))))) : ''}`
     );
   }
-  function reviews() {
-    return panel(
-      'Payment corrections (' + data().reviews.filter((r) => !r.decision).length + ' open)',
-      '<p class="muted">Review requests to reverse a payment entered by mistake. Approval adds an offsetting entry and keeps the original receipt. Enter the correct payment separately.</p>' +
-        list(
-          data().reviews.map((r) => {
-            const entry = receipt(r.receipt);
-            return line(
-              (entry?.receipt || 'Receipt') + ' · ' + amount(entry?.amount || 0),
-              [
-                r.reason,
-                person(r.actor),
-                timestamp(r.created),
-                r.decision || 'Awaiting approval'
-              ].join(' · '),
-              admin() && !r.decision
-                ? (r.actor !== state.user.id ? button('approve', 'Approve reversal', r.id) : '') +
-                    button('reject', 'Reject', r.id)
-                : ''
-            );
-          }),
-          'Request a reversal from a payment’s History under Documents and receipts.'
-        )
-    );
-  }
   function recovery() {
     return panel(
       'Recovery center',
@@ -248,37 +193,14 @@ export function createWorkflows({
       )
     );
   }
-  function security() {
-    const d = data();
-    return (
-      panel(
-        'Security and staff activity',
-        `<div class="ops">${button('sessions', 'Active sessions')}${button('approval', d.approval ? 'Approval required' : 'Approval optional')}</div>
-  <p>Last verified snapshot · ${d.backup ? timestamp(d.backup) : 'Pending'}</p>
-  ${panel('Recent sign-in activity', list(d.attempts.map((a) => line(a.result, timestamp(a.started)))))}
-  ${panel(
-    'This month by staff member',
-    list(
-      state.employees.map((e) =>
-        line(
-          e.name,
-          d.tasks
-            .filter((t) => t.actor === e.userId)
-            .map((t) => t.action + ' × ' + t.n)
-            .join(' · ') || 'No changes'
-        )
-      )
-    )
-  )}`,
-        true
-      ) + recovery()
-    );
-  }
   const accessButton = (e) =>
     e.role === 'employee'
       ? button('rights', 'Permissions' + (e.expires ? ' · until ' + e.expires : ''), e.userId)
       : '';
   const settings = () =>
+    (admin() && data()
+      ? `<div class="setting"><div><strong>Booking approval</strong><small>${data().approval ? 'Only administrators can confirm bookings.' : 'Employees with booking permissions can confirm bookings.'}</small></div>${button('approval', data().approval ? 'Allow staff confirmation' : 'Require approval')}</div>`
+      : '') +
     `<div class="setting"><div><strong>Account security</strong><small>Use an authenticator and manage open sessions.</small></div><div class="ops">${button('sessions', 'Sessions')}${button('mfa', 'Authenticator')}</div></div><div class="setting"><span class="avatar" data-portrait="${state.user.id}">${esc(state.user.email?.[0]?.toUpperCase())}</span><strong>Personalize</strong><div class="ops">${button('portrait', 'Profile photo')}${button('widgets', 'Widgets')}</div></div>`;
   function accessForm(e) {
     if (!e || !Array.isArray(e.access)) throw Error('Refresh to load employee permissions.');
@@ -419,43 +341,9 @@ export function createWorkflows({
       f.booking.onchange();
     }
   }
-  function waitForm() {
-    const customers = state.customers.filter((c) => !c.archived);
-    if (!customers.length) throw Error('Add a customer in Customers first.');
-    dialog(
-      'Add to waitlist',
-      select(
-        'Customer',
-        'id',
-        customers.map((c) => [c.id, c.name])
-      ) +
-        note('Event name') +
-        select(
-          'Facility',
-          'facility',
-          state.venues.map((v) => [v.name, v.name])
-        ) +
-        field('Preferred date', 'due', 'date', today(), 'required') +
-        field('From', 'start', 'time', '', 'required') +
-        field('Until', 'end', 'time', '', 'required') +
-        field('Guests', 'quantity', 'number', 1, 'min="1" required'),
-      'Join waitlist',
-      (v) => save('wait', { ...v, end: v.end === '00:00' ? '24:00' : v.end })
-    );
-  }
   async function handle(op, id) {
     const d = data();
     switch (op.slice(3)) {
-      case 'wait':
-        return waitForm();
-      case 'remove':
-        if (confirm('Remove this waitlist entry?')) await commit(call('remove', { id }));
-        break;
-      case 'promote':
-        return openBooking(
-          null,
-          d.queue.find((q) => q.id === id)
-        );
       case 'arrive':
         return commit(call('arrive', { id }));
       case 'stock':
@@ -474,27 +362,6 @@ export function createWorkflows({
           (v) => save('training', { ...v, id, enabled: !b.training })
         );
       }
-      case 'correct':
-        return dialog(
-          'Request payment reversal',
-          note('Reason for correction') +
-            '<small>A different administrator must approve. Record the corrected payment separately after reversal.</small>',
-          'Submit',
-          (v) => save('correction', { ...v, id })
-        );
-      case 'approve':
-      case 'reject':
-        if (
-          confirm(
-            op === 'wf-approve'
-              ? 'Reverse the entire entry in the ledger? This will not issue a cash refund.'
-              : 'Reject this request?'
-          )
-        )
-          await commit(
-            call('decide', { id, decision: op === 'wf-approve' ? 'Approved' : 'Rejected' })
-          );
-        break;
       case 'rights':
         return accessForm(emp(id));
       case 'approval':
@@ -611,16 +478,14 @@ export function createWorkflows({
     }
   }
   return {
-    queue,
     range,
     daily,
     visible,
     bookingTools,
     qr,
-    security,
+    recovery,
     equipment,
     settings,
-    reviews,
     bind,
     handle,
     accessButton,
