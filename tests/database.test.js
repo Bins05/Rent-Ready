@@ -15,7 +15,9 @@ test('park data policy and booking workflows in disposable Postgres', async (t) 
    create schema auth;
    create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,
     raw_app_meta_data jsonb,last_sign_in_at timestamptz);
-   create function auth.uid() returns uuid language sql as $$
+   create table auth.sessions(id uuid primary key,user_id uuid,created_at timestamptz,user_agent text,aal text,not_after timestamptz);
+create table auth.mfa_factors(user_id uuid,status text,factor_type text);
+create function auth.uid() returns uuid language sql as $$
      select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
    $$;
    grant usage on schema auth to authenticated;
@@ -45,6 +47,11 @@ test('park data policy and booking workflows in disposable Postgres', async (t) 
     );
     const enabled = new Set(result.rows.map((r) => r.relname));
     for (const table of expected) assert.ok(enabled.has(table), table);
+    const privateTables = await db.query(
+      "select relname,relrowsecurity from pg_class where relnamespace='mrp_private'::regnamespace and relkind='r'"
+    );
+    assert.ok(privateTables.rows.length > 0);
+    for (const table of privateTables.rows) assert.ok(table.relrowsecurity, table.relname);
   });
   await t.test('only staff APIs can record payments and manage accounts', async () => {
     const permissions = await db.query(`select
@@ -65,4 +72,10 @@ test('park data policy and booking workflows in disposable Postgres', async (t) 
       );
     }
   );
+
+  await t.test('management, reconciliation, MFA and isolated restore', async () => {
+    await db.exec(
+      readFileSync(new URL('../supabase/tests/management.sql', import.meta.url), 'utf8')
+    );
+  });
 });

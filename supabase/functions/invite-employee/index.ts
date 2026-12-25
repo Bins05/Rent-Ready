@@ -20,6 +20,19 @@ Deno.serve(async (req) => {
       data: { user }
     } = await db.auth.getUser(token);
     if (!user) return reply(401, { error: 'Sign in again' });
+    const sessionClient = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: 'Bearer ' + token } }
+      }
+    );
+    const { data: authorized } = await sessionClient.rpc('is_admin');
+    if (authorized !== true)
+      return reply(403, {
+        error: 'Sign in as an active administrator and verify your authenticator.'
+      });
     const { data: profile } = await db.from('profiles').select('role').eq('id', user.id).single();
     if (profile?.role !== 'admin') return reply(403, { error: 'Admin access required' });
     const { data: caller } = await db
@@ -42,11 +55,12 @@ Deno.serve(async (req) => {
       return reply(400, { error: 'Check the full name and username.' });
     if (
       typeof password !== 'string' ||
-      password.trim().length < 10 ||
+      password.trim().length < 14 ||
+      new Set(password.toLowerCase()).size < 6 ||
       new TextEncoder().encode(password).length > 72
     )
       return reply(400, {
-        error: 'Use at least 10 characters and at most 72 bytes for the password.'
+        error: 'Use at least 14 varied characters and at most 72 bytes for the password.'
       });
     if (payload.reset) {
       const id = payload.reset;

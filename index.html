@@ -57,7 +57,15 @@
               ><input id="show-password" type="checkbox" /> Show password</label
             ><a href="#" id="forgot-password">Forgot password?</a>
           </div>
-          <button class="btn btn-primary auth-submit" type="submit">Sign in</button>
+          <div id="captcha"></div>
+          <label class="field" id="login-check" hidden
+            ><span id="human-label"></span
+            ><input
+              id="human-response"
+              type="number"
+              inputmode="numeric"
+              autocomplete="off" /></label
+          ><button class="btn btn-primary auth-submit" type="submit">Sign in</button>
         </form>
         <p class="auth-note">Your workspace data stays protected by your account permissions.</p>
       </div>
@@ -123,7 +131,8 @@
           <h1 id="page-title">Dashboard</h1>
         </div>
         <div class="topbar-actions">
-          <span class="today" id="today-label"></span>
+          <span id="sync-state" role="status">Connecting</span
+          ><span class="today" id="today-label"></span>
           <button
             class="btn btn-secondary"
             id="refresh"
@@ -147,6 +156,10 @@
       <main id="main-content" tabindex="-1"></main>
     </div>
     <div class="scrim" id="scrim"></div>
+    <nav id="quick-nav" aria-label="Mobile shortcuts">
+      <button data-view="dashboard">Home</button><button data-view="calendar">Calendar</button
+      ><button data-view="bookings">Bookings</button><button data-view="payments">Payments</button>
+    </nav>
     <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
     <dialog id="app-dialog" class="app-dialog" aria-labelledby="dialog-title">

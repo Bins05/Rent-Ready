@@ -2498,3 +2498,216 @@ main .btn:disabled {
     width: auto;
   }
 }
+
+/* Park management */
+#sync-state {
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#sync-state::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #229765;
+}
+#sync-state.failed::before {
+  background: var(--danger);
+}
+.fold,
+.range {
+  margin: 0 0 16px;
+  min-width: 0;
+}
+.fold > summary,
+.booking-extras > summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding: 16px 18px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.fold > summary::marker,
+.booking-extras > summary::marker {
+  color: var(--brand);
+}
+.fold-content {
+  padding: 0 18px 16px;
+}
+.fold .fold {
+  margin-top: 12px;
+  box-shadow: none;
+}
+.range-top,
+.range-totals,
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.range-top {
+  justify-content: space-between;
+}
+.range-top h2 {
+  margin: 0;
+}
+.range .search {
+  width: 160px;
+  min-width: 0;
+}
+.range .fold {
+  margin: 0;
+  box-shadow: none;
+}
+.range-totals {
+  margin: 14px 0;
+  color: var(--brand);
+}
+.use-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) 2fr 130px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  padding: 7px 0;
+}
+.use-row meter {
+  width: 100%;
+  accent-color: var(--brand);
+}
+.booking-extras,
+.permission-list {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.booking-extras[open] {
+  padding: 0 13px 12px;
+}
+.booking-extras .field,
+.booking-extras small,
+.tick {
+  margin-top: 10px;
+}
+.tick {
+  color: var(--ink);
+  font-size: 14px;
+}
+.tick input {
+  accent-color: var(--brand);
+  width: 18px;
+  height: 18px;
+}
+.time-chart {
+  margin-top: 20px;
+  font-size: 12px;
+}
+.time-chart .axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.time-chart small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.time-chart svg {
+  display: block;
+  width: 100%;
+  height: 9px;
+  margin: 5px 0 13px;
+}
+.day-event[draggable] {
+  cursor: grab;
+}
+.mfa-img {
+  width: min(100%, 240px);
+  margin: auto;
+}
+.verify-code {
+  width: 90px;
+  float: right;
+  margin: 0 0 12px 12px;
+}
+.slip:has(.verify-code) header img:last-child {
+  display: none;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+#quick-nav {
+  display: none;
+}
+@media (max-width: 680px) {
+  .app-shell:not([hidden]) ~ #quick-nav {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    justify-content: space-evenly;
+    background: var(--surface);
+    padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+  }
+  #quick-nav button {
+    background: none;
+    border: none;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 12px 6px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+  #quick-nav button.active {
+    color: var(--brand);
+    background: var(--mint);
+  }
+  .app-shell main {
+    padding-bottom: 96px;
+  }
+  #sync-state {
+    font-size: 0;
+    gap: 0;
+  }
+  .toast-region {
+    bottom: 74px;
+  }
+  .use-row {
+    grid-template-columns: 1fr auto;
+  }
+  .use-row meter {
+    grid-row: 2;
+    grid-column: 1/-1;
+  }
+  .fold .line,
+  .range-top .ops {
+    flex-wrap: wrap;
+  }
+  .range .search {
+    width: 138px;
+  }
+  .range .ops {
+    gap: 6px;
+  }
+  .range .btn {
+    padding: 8px;
+  }
+}
+@media print {
+  #quick-nav,
+  .fold,
+  .range {
+    display: none !important;
+  }
+}

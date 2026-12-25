@@ -1,3 +1,5 @@
+import { createWorkflows } from './workflows.js';
+import { official, rollup, checkPassword, timeline } from './park.js';
 import { escapeHtml, bookingFields } from './inputs.js';
 import { monitorIdle, minutesFor, timeouts } from './inactivity.js';
 import {
@@ -42,6 +44,7 @@ const state = {
   closures: [],
   activity: [],
   logins: [],
+  overview: null,
   failed: []
 };
 
@@ -65,6 +68,11 @@ const formatLongDate = (value) =>
     : 'No date';
 const normalizeBooking = (booking) => ({
   id: booking.id,
+  training: booking.training,
+  hold: booking.hold_until,
+  reason: booking.cancellation_reason,
+  arrived: booking.arrived_at,
+  series: booking.series_id,
   ownerId: booking.owner_id,
   reference: booking.reference,
   archived: booking.archived,
@@ -101,6 +109,9 @@ const normalizeEquipment = (item) => ({
 });
 const normalizeEmployee = (employee) => ({
   id: employee.id,
+  department: employee.department,
+  access: employee.access_list,
+  expires: employee.valid_through,
   userId: employee.user_id,
   name: employee.full_name,
   email: employee.email,
@@ -137,7 +148,7 @@ function metric(title, value, note, view) {
 }
 function dashboard() {
   const today = parkToday();
-  const { current, valueCents } = dashboardBookings(state.bookings, state.customers);
+  const { current, valueCents } = dashboardBookings(official(state).bookings, state.customers);
   const valueAvailable = !state.failed.some((name) => name === 'bookings' || name === 'customers');
   const upcoming = current.filter((b) => b.rawDate >= today && active(b));
   const pending = upcoming.filter((b) => b.status === 'Pending').length;
@@ -149,13 +160,19 @@ function dashboard() {
     .trim()
     .split(' ')[0];
   return `<div class="page-intro park-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div><img class="pasig-banner" src="/pasig.png" width="360" height="133" alt="Lungsod ng Pasig — Umaagos ang Pag-asa"></div>
- <section class="stats-grid" aria-label="Rental overview">
+ ${wf.range()}${wf.daily()}
+ ${wf.visible(
+   'metrics',
+   `<section class="stats-grid"  aria-label="Rental overview">
  ${metric('Upcoming bookings', upcoming.length, 'From today onward', 'bookings')}
  ${admin() ? metric('Booking value', valueAvailable ? amount(valueCents) : '—', valueAvailable ? 'Confirmed & completed with current customers' : 'Refresh to load records', 'bookings') : metric('Pending', pending, 'Awaiting confirmation', 'bookings')}
  ${metric('Equipment', state.equipment.length, low.length + ' low or out of stock', 'equipment')}
  ${metric('Customers', state.customers.filter((c) => !c.archived).length, 'Customer directory', 'customers')}
- </section>
- <div class="dashboard-grid"><section class="panel"><div class="panel-head"><h2>Upcoming bookings</h2><a href="#" data-view="calendar">Calendar →</a></div>
+ </section>`
+ )}
+ ${wf.visible(
+   'upcoming',
+   `<div class="dashboard-grid"><section class="panel"><div class="panel-head"><h2>Upcoming bookings</h2><a href="#" data-view="calendar">Calendar →</a></div>
  <div class="booking-list">${bookingRows(upcoming.slice(0, 6)) || '<div class="empty">No upcoming bookings.</div>'}</div></section>
  <section class="panel"><div class="panel-head"><h2>Stock alerts</h2><a href="#" data-view="equipment">Inventory →</a></div>
  <div class="booking-list">${
@@ -169,7 +186,8 @@ function dashboard() {
    '<div class="empty">' +
      (state.equipment.length ? 'All items have more than two units.' : 'No equipment yet.') +
      '</div>'
- }</div></section></div>${scheduleExtra(current, today)}`;
+ }</div></section></div>`
+ )}${scheduleExtra(current, today)}`;
 }
 
 const facilities = [
@@ -205,7 +223,9 @@ function equipmentList() {
       )
   );
   const rows = [...state.equipment, ...missing.map((name) => ({ name }))];
-  return `<section class="panel inventory"><div class="panel-head"><h2>Equipment <small>(${state.equipment.length})</small></h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
+  return (
+    wf.equipment() +
+    `<section class="panel inventory"><div class="panel-head"><h2>Equipment <small>(${state.equipment.length})</small></h2><button class="btn btn-secondary" data-action="new-equipment">+ Add item</button></div>
  <div class="inventory-tools"><label>Availability <input id="inventory-day" type="date" value="${inventoryDate}"></label><input class="search" type="search" aria-label="Search equipment" placeholder="Search equipment…" id="item-search"><label><input id="low-only" type="checkbox">Low stock (2 or fewer)</label></div><p class="empty" id="no-items" hidden>No matching items.</p>
  <ul>${rows
    .map(
@@ -219,7 +239,8 @@ function equipmentList() {
            : `<button class="btn btn-secondary" data-basic="${escapeHtml(item.name)}">Set quantity</button>`
        }</li>`
    )
-   .join('')}</ul></section>`;
+   .join('')}</ul></section>`
+  );
 }
 const bookingStatuses = ['Pending', 'Confirmed', 'Completed', 'Cancelled'];
 function detailFields(booking) {
@@ -233,7 +254,7 @@ function listView(type) {
     .filter((b) => b.archived === archive)
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${esc(i.reference)}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><strong>${escapeHtml(i.name)}${i.training ? ' · TEST' : ''}</strong>${i.hold ? `<small>Hold until ${timestamp(i.hold)}</small>` : ''}${i.reason ? `<small>${esc(i.reason)}</small>` : ''}<button class="facility-edit"  data-op="info" data-id="${i.id}">${esc(i.reference)}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i, true)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
@@ -241,7 +262,7 @@ function listView(type) {
     .join('');
   return `<div class="page-intro"><div><h2>${archive ? 'Archived bookings' : 'Facility bookings'}</h2><p class="muted">${state.bookings.filter((b) => b.archived === archive).length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
  <div class="ops">${action('archive-list', archive ? 'Current bookings' : 'Archive')}<button class="btn btn-primary" data-action="new-booking">+ New booking</button></div></div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
+ ${wf.queue()}<div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
  <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment status</th><th>Booking status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
@@ -320,7 +341,7 @@ function calendarView() {
    .slice(0, 2)
    .map(
      (b) =>
-       `<span class="day-event ${statusClass(b.status)}"><i></i><span>${escapeHtml(b.facility || b.name)}</span></span>`
+       `<span class="day-event ${statusClass(b.status)}" ${active(b) && wf.can('booking') ? `draggable="true" data-drag="${b.id}"` : ''}><i></i><span>${escapeHtml(b.facility || b.name)}</span></span>`
    )
    .join('')}
  ${rows.length > 2 ? `<small>+${rows.length - 2}</small>` : ''}</button>`;
@@ -330,7 +351,7 @@ function calendarView() {
  <select id="cal-filter" class="btn btn-secondary" aria-label="Calendar facility"><option value="">All facilities</option>${facilityOptions(calendarFacility)}</select>
  <div class="month-buttons"><button class="btn btn-secondary" aria-label="Previous ${viewMode}" data-step="-1">‹</button><button class="btn btn-secondary" data-step="0">Today</button><button class="btn btn-secondary" aria-label="Next ${viewMode}" data-step="1">›</button></div></div>
  <div class="schedule mode-${viewMode.toLowerCase()}"><section class="panel" aria-label="${label}"><div class="month-grid" ${viewMode === 'Day' ? 'hidden' : ''}>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
- <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}</div></section>
+ <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}${timeline(state.venues, state.bookings, state.closures, selectedDay, calendarFacility)}</div></section>
  <section class="panel day-list"  aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
  ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${slot(b)} · ${escapeHtml(b.name)}</h4>${action('info', b.reference, b.id, 'ghost')}<p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
  <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
@@ -411,6 +432,25 @@ function render() {
     ? '<section class="panel block"><h2>Unable to verify records</h2><p>Refresh before checking availability, totals or making changes.</p></section>'
     : pages[state.view]();
   bindOps();
+  if (!unavailable && state.overview) {
+    wf.bind();
+    if (state.view === 'calendar')
+      wf.bindDrag((date) => {
+        selectedDay = date;
+      });
+    for (const [right, selectors] of Object.entries({
+      booking:
+        '[data-op="edit"],[data-op="archive"],[data-details],[data-booking-status],[data-action="new-booking"],[data-facility-id]',
+      customer: '[data-op="customer-edit"],[data-action="new-customer"]',
+      inventory: '[data-edit-item],[data-basic],[data-action="new-equipment"]'
+    })) {
+      if (!wf.can(right))
+        document.querySelectorAll(selectors).forEach((el) => {
+          el.disabled = true;
+          el.title = 'View only';
+        });
+    }
+  }
   if (state.view === 'settings') bindSettings();
   if (!unavailable && state.view === 'calendar') bindCalendar();
   if (state.failed.length)
@@ -429,7 +469,7 @@ function render() {
       )
     );
   document
-    .querySelectorAll('.nav-item')
+    .querySelectorAll('.nav-item, #quick-nav button')
     .forEach((item) => item.classList.toggle('active', item.dataset.view === state.view));
   document.querySelectorAll('[data-view]').forEach(
     (item) =>
@@ -505,18 +545,18 @@ function adminPanel() {
     ? state.employees
         .map(
           (employee) =>
-            `<div class="member-row"><span class="avatar">${escapeHtml(
+            `<div class="member-row"><span class="avatar" data-portrait="${employee.userId}">${escapeHtml(
               employee.name
                 .split(' ')
                 .map((part) => part[0])
                 .join('')
                 .slice(0, 2)
                 .toUpperCase()
-            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(accountLabel(employee.email))}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id || !employee.active ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><div class="staff-ops"><small>${employee.active ? 'Active' : 'Inactive'} · ${state.logins.find((l) => l.uid === employee.userId)?.last_login ? timestamp(state.logins.find((l) => l.uid === employee.userId).last_login) : 'No login yet'}</small><div class="ops">${employee.role === 'employee' ? action('access', employee.active ? 'Deactivate' : 'Activate', employee.userId) + (employee.active ? action('reset', 'Reset password', employee.userId, 'ghost') : '') : ''}</div></div></div>`
+            )}</span><div><strong>${escapeHtml(employee.name)}</strong><small>${escapeHtml(accountLabel(employee.email))}${employee.userId === state.user?.id ? ' · You' : ''}</small></div><select ${employee.userId === state.user.id || !employee.active ? 'disabled' : ''} data-edit-employee="${employee.id}" aria-label="${escapeHtml(employee.name)} role"><option value="employee" ${employee.role === 'employee' ? 'selected' : ''}>Employee</option><option value="admin" ${employee.role === 'admin' ? 'selected' : ''}>Admin</option></select><div class="staff-ops">${wf.accessButton(employee)}<small>${employee.active ? 'Active' : 'Inactive'} · ${state.logins.find((l) => l.uid === employee.userId)?.last_login ? timestamp(state.logins.find((l) => l.uid === employee.userId).last_login) : 'No login yet'}</small><div class="ops">${employee.role === 'employee' ? action('access', employee.active ? 'Deactivate' : 'Activate', employee.userId) + (employee.active ? action('reset', 'Reset password', employee.userId, 'ghost') : '') : ''}</div></div></div>`
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>`;
+  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div>${wf.security()}<section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>`;
 }
 
 let revision = 0;
@@ -542,6 +582,7 @@ async function loadCloudData(background = false) {
     ticket = ++revision;
   if (!user) return;
   const sources = {
+    overview: [],
     bookings: ['rental_date', normalizeBooking],
     customers: ['full_name', normalizeCustomer],
     equipment: ['name', normalizeEquipment],
@@ -552,11 +593,16 @@ async function loadCloudData(background = false) {
       ? { employees: ['full_name', normalizeEmployee], activity: ['id'], logins: [] }
       : {})
   };
+  syncLabel('Syncing…');
   const entries = await Promise.all(
     Object.entries(sources).map(async ([name, [order, map]]) => {
       try {
         const { data, error } =
-          name === 'logins' ? await supabase.rpc('staff_logins') : await allRows(name, order);
+          name === 'overview'
+            ? await supabase.rpc('park_overview')
+            : name === 'logins'
+              ? await supabase.rpc('staff_logins')
+              : await allRows(name, order);
         return [name, error ? null : map ? data.map(map) : data];
       } catch {
         return [name, null];
@@ -572,6 +618,7 @@ async function loadCloudData(background = false) {
   const failed = entries.filter(([, data]) => !data).map(([name]) => name);
   let changed = JSON.stringify(failed) !== JSON.stringify(state.failed);
   state.failed = failed;
+  syncLabel(failed.length ? 'Sync failed' : 'Synced', !!failed.length);
   for (const [key, value] of entries) {
     if (!value && background) continue;
     changed ||= JSON.stringify(state[key]) !== JSON.stringify(value);
@@ -603,6 +650,7 @@ async function checkMember() {
       state.failed.push('connection');
       render();
     }
+    syncLabel('Offline', true);
     if (!document.hidden) showToast('Unable to sync. Check your connection.');
     return false;
   }
@@ -703,6 +751,46 @@ function startIdle(fresh = false) {
   );
 }
 async function showApp(fresh = false) {
+  const factors =
+    state.user?.factors?.filter((f) => f.factor_type === 'totp' && f.status === 'verified') || [];
+  if (factors.length) {
+    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error || data.currentLevel !== 'aal2') {
+      const pending = state.user;
+      const modal = $('#app-dialog');
+      modal.innerHTML = `<form class="dialog-form"><h2 id="dialog-title">Verify sign-in</h2>${field('Authenticator code', 'code', 'text', '', 'required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"')}<div role="alert" hidden></div><button class="btn btn-primary">Verify</button><button class="btn btn-secondary" type="button" data-close-dialog>Cancel</button></form>`;
+      let verified = false;
+      modal.onclose = () => {
+        if (!verified && state.user === pending) {
+          showAuth();
+          supabase.auth.signOut({ scope: 'local' });
+        }
+      };
+      modal.querySelector('form').onsubmit = async (e) => {
+        e.preventDefault();
+        const submit = e.currentTarget.querySelector('button');
+        submit.disabled = true;
+        const { error } = await supabase.auth.mfa.challengeAndVerify({
+          factorId: factors[0].id,
+          code: e.target.elements.code.value
+        });
+        if (error) {
+          submit.disabled = false;
+          const alert = modal.querySelector('[role=alert]');
+          alert.hidden = false;
+          alert.textContent = 'Check the six-digit code and try again.';
+          return;
+        }
+        if (state.user !== pending) return;
+        verified = true;
+        modal.close();
+        await applyProfileRole(pending);
+        await showApp(true);
+      };
+      modal.showModal();
+      return;
+    }
+  }
   if (!(await checkMember())) return;
   startIdle(fresh || linkLogin);
   if (!state.user) return;
@@ -720,12 +808,19 @@ async function showApp(fresh = false) {
   state.authenticated = true;
   subscribe();
   render();
+  if (!state.failed.length && location.hash.startsWith('#verify=')) {
+    const booking = getBooking(location.hash.slice(8));
+    history.replaceState(null, '', location.pathname);
+    if (booking) await info(booking);
+    else showToast('No matching reservation.');
+  }
 }
 function showAuth() {
   stopIdle?.();
   stopIdle = null;
   $('#confirm-dialog').close();
   state.failed = [];
+  state.overview = null;
   applyTheme(false);
   closeMenu();
   $('#app-dialog').close();
@@ -745,6 +840,7 @@ function showAuth() {
   syncNavigation();
   state.role = 'employee';
   syncNavigation();
+  $('#workspace-user').textContent = '';
   state.employees = [];
   state.bookings = [];
   state.customers = [];
@@ -819,7 +915,8 @@ function paymentFields() {
  <small>A cashier OR is required for any payment. Total paid includes the reservation. Leave both payment amounts blank if unverified. Enter 0 if unpaid.</small>
  <div class="payment-preview"><output aria-live="polite"></output><button type="button" class="btn btn-secondary" data-paid>Paid in full</button></div></fieldset>`;
 }
-function openBooking(booking) {
+function openBooking(booking, wait) {
+  if (!wf.can('booking')) return showToast('Your role has view-only booking access.');
   const token = crypto.randomUUID();
   const editing = Boolean(booking);
   const current = booking?.facility;
@@ -843,10 +940,27 @@ function openBooking(booking) {
  ${legacy ? `<label class="field">Facility<select name="facility"><option value="">Keep current · ${escapeHtml(current || 'Unspecified')}</option>${facilityOptions()}</select></label>` : facilityField(current)}
  ${customerField}
  <label class="field">Event date<input name="date" type="date" required value="${booking?.rawDate || ''}"></label>
- ${scheduleFields(booking)}${detailFields(booking)}${bookingMoney(booking)}`,
+ ${scheduleFields(booking)}${detailFields(booking)}
+ <details class="booking-extras" ${booking?.hold || booking?.reason ? 'open' : ''}><summary>Hold, repeat or cancel</summary>
+ ${field('Pending hold until (Manila)', 'hold', 'datetime-local', booking?.hold ? new Date(Date.parse(booking.hold) + 28800000).toISOString().slice(0, 16) : '')}
+ <small>Only unpaid pending bookings expire. Leave blank for no deadline.</small>
+ ${field('Cancellation reason', 'reason', 'text', booking?.reason || '', 'maxlength="300"')}
+ ${editing ? '' : `<div class="ops">${field('Occurrences', 'occurrences', 'number', 1, 'required min="1" max="12"')}<label class="field">Repeat<select name="interval"><option value="weekly">Weekly</option><option value="daily">Daily</option></select></label></div><small>For a series, record payments individually after saving.</small>${admin() ? '<label class="tick"><input type="checkbox" name="training"> Test transaction · excluded from financial reports</label>' : ''}`}</details>${bookingMoney(booking)}`,
     editing ? 'Save changes' : 'Create booking',
     async (v) => {
-      await runOp(supabase.rpc('save_park_booking', { p: bookingPayload(v, booking, token) }));
+      await runOp(
+        supabase.rpc('save_park_booking', {
+          p: {
+            ...bookingPayload(v, booking, token),
+            queueId: wait?.id,
+            reason: v.reason,
+            occurrences: v.occurrences,
+            interval: v.interval,
+            hold: v.hold ? v.hold + ':00+08:00' : '',
+            training: v.training === 'on'
+          }
+        })
+      );
       selectedDay = v.date;
       calendarFacility = '';
       archive = false;
@@ -859,7 +973,51 @@ function openBooking(booking) {
   );
   const form = $('#app-dialog form');
   bindSchedule(form, booking);
+  const f = form.elements;
+  f.status.addEventListener('change', () => {
+    if (f.status.value === 'cancelled') {
+      form.querySelector('.booking-extras').open = true;
+      f.reason.focus();
+    }
+  });
+  if (state.overview.approval && !admin()) {
+    if (['confirmed', 'completed'].includes(f.status.value)) {
+      f.status.value = 'pending';
+      f.status.insertAdjacentHTML(
+        'afterend',
+        '<small>Saving this edit sends the booking back to Pending for administrator approval.</small>'
+      );
+    }
+    for (const option of f.status.options)
+      if (['confirmed', 'completed'].includes(option.value)) option.disabled = true;
+  }
+  if (!editing && !wf.can('customer')) {
+    f.customerId.options[0].disabled = true;
+    f.customerId.value = state.customers.find((c) => !c.archived)?.id || '';
+    f.customerId.required = true;
+    f.customerId.onchange();
+  }
+  if (wait) {
+    for (const [k, value] of Object.entries({
+      customerId: wait.customer,
+      name: wait.title,
+      date: wait.day,
+      facility: wait.facility,
+      start: wait.starts.slice(0, 5),
+      end: wait.ends.startsWith('24:') ? '00:00' : wait.ends.slice(0, 5),
+      guests: wait.guests
+    }))
+      f[k].value = value;
+    f.customerId.onchange();
+    f.facility.onchange();
+  }
   const { total, paid, reservation } = form.elements;
+  if (!editing && (!wf.can('payment') || state.overview.closed.includes(parkToday()))) {
+    for (const el of [f.paid, f.receipt, f.reservation]) el.readOnly = true;
+    form.querySelector('[data-paid]').hidden = true;
+    form.querySelector('.payments small').textContent =
+      'Save without payment. A cashier can add receipts on an open day.';
+  }
   if (editing) {
     form.elements.receipt.readOnly = ledger(booking.id).some((r) => r.amount > 0);
     const showBalance = () =>
@@ -940,6 +1098,7 @@ function dialog(title, fields, button, save) {
         if (field.required && !values[field.name])
           throw Error('Please fill in all required fields.');
       }
+      if (values.password) checkPassword(values.password);
       const message = await save(values);
       if (!state.user || !modal.contains(form) || !modal.open) return;
       modal.close();
@@ -1001,8 +1160,8 @@ function addEmployee() {
     'Add employee',
     `<label class="field">Full name<input name="name" required maxlength="90"></label>
  <label class="field">Username<input name="username" required pattern="[a-zA-Z0-9][a-zA-Z0-9_\\x2d]{2,31}" autocomplete="off" autocapitalize="none" maxlength="32"><small>3–32 letters, numbers, underscores or hyphens. Start with a letter or number.</small></label>
- <label class="field">Password<input name="password" type="password" autocomplete="new-password" required minlength="10" placeholder="At least 10 characters"></label>
- <label class="field">Confirm password<input name="repeat" type="password" autocomplete="new-password" required minlength="10"></label>
+ <label class="field">Password<input name="password" type="password" autocomplete="new-password" required minlength="14" placeholder="At least 14 characters"></label>
+ <label class="field">Confirm password<input name="repeat" type="password" autocomplete="new-password" required minlength="14"></label>
  <p class="muted">Share the password privately. The employee can change it in Settings.</p>`,
     'Create account',
     async (v) => {
@@ -1024,7 +1183,7 @@ function settings() {
  <div class="setting"><div><strong>Display name</strong><small>${escapeHtml(state.user.user_metadata?.full_name || 'Set your name')}</small></div><button class="btn btn-secondary" id="rename">Edit name</button></div>
  <div class="setting"><div><strong>${escapeHtml(accountLabel(state.user.email))}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
  <div class="setting"><div><strong>Password</strong><small>Keep your sign-in details private.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
- <label class="setting"><span><strong>Sign out after inactivity</strong><small>We’ll warn you one minute before signing out.</small></span><select class="btn btn-secondary" id="idle-minutes">${timeouts.map((n) => `<option value="${n}" ${n === minutesFor(state.user) ? 'selected' : ''}>${n} minutes</option>`).join('')}</select></label>
+ ${wf.settings()}<label class="setting"><span><strong>Sign out after inactivity</strong><small>We’ll warn you one minute before signing out.</small></span><select class="btn btn-secondary" id="idle-minutes">${timeouts.map((n) => `<option value="${n}" ${n === minutesFor(state.user) ? 'selected' : ''}>${n} minutes</option>`).join('')}</select></label>
  <label class="setting switch"><div><strong>Dark mode</strong><small>Use a dark background on this account.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
 }
 function applyTheme(dark) {
@@ -1062,7 +1221,7 @@ function bindSettings() {
   $('#password').onclick = () =>
     dialog(
       'Set password',
-      '<label class="field">New password<input name="password" type="password" required autocomplete="new-password" minlength="10" placeholder="At least 10 characters"></label><label class="field">Confirm password<input name="repeat" type="password" autocomplete="new-password" required></label>',
+      '<label class="field">New password<input name="password" type="password" required autocomplete="new-password" minlength="14" placeholder="At least 14 characters"></label><label class="field">Confirm password<input name="repeat" type="password" autocomplete="new-password" required></label>',
       'Save password',
       (v) => {
         if (v.password !== v.repeat) throw Error('Passwords do not match.');
@@ -1152,11 +1311,24 @@ document.addEventListener('change', async (event) => {
     editor.value = original;
     return;
   }
+  if (status && state.overview.approval && !admin() && status.value === 'confirmed') {
+    status.value = original;
+    showToast('Ask an administrator to approve this booking.');
+    return;
+  }
   if (status && status.value === 'completed') {
     const b = getBooking(status.dataset.bookingStatus);
     if (tooEarly(b.rawDate, b.end)) {
       status.value = original;
       showToast('Complete after the scheduled end in Manila.');
+      return;
+    }
+  }
+  let reason;
+  if (status?.value === 'cancelled') {
+    reason = prompt('Reason for cancelling this booking?')?.trim();
+    if (!reason) {
+      status.value = original;
       return;
     }
   }
@@ -1169,7 +1341,7 @@ document.addEventListener('change', async (event) => {
         })
       : await changeBooking(
           state.bookings.find((b) => b.id === status.dataset.bookingStatus),
-          { quick: status.value }
+          { quick: status.value, reason }
         );
     if (error) throw error;
     const filters = ['#table-search', '#facility-filter', '#status-filter'].map((id) => [
@@ -1236,6 +1408,24 @@ document.addEventListener('click', async (event) => {
     showToast(`${table[0].toUpperCase()}${table.slice(1)} deleted`);
   }
 });
+// Optional managed verification for projects with Supabase CAPTCHA enabled.
+const sitekey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+let widget;
+if (sitekey) {
+  const script = document.createElement('script');
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  script.onload = () => {
+    widget = window.turnstile.render('#captcha', { sitekey, size: 'flexible' });
+  };
+  script.onerror = () => showToast('Verification service unavailable. Please reload.');
+  document.head.append(script);
+}
+function captchaToken() {
+  return widget != null ? window.turnstile.getResponse(widget) : undefined;
+}
+function resetCaptcha() {
+  if (widget != null) window.turnstile.reset(widget);
+}
 $('#login-form').onsubmit = async (event) => {
   event.preventDefault();
   const form = new FormData(event.currentTarget);
@@ -1246,15 +1436,56 @@ $('#login-form').onsubmit = async (event) => {
     showToast('Add Supabase environment variables to enable sign in');
     return;
   }
+  if (sitekey && !captchaToken()) return showToast('Complete verification first.');
   const submit = $('.auth-submit');
   submit.disabled = true;
   submit.textContent = 'Signing in…';
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  submit.disabled = false;
-  submit.textContent = 'Sign in';
-  if (error) {
-    showToast(error.message);
+  let data;
+  const challenge = $('#login-check');
+  try {
+    const gate = await runOp(
+      supabase.rpc('park_login', {
+        ticket: challenge.dataset.ticket || null,
+        response: challenge.hidden ? null : Number($('#human-response').value)
+      })
+    );
+    if (gate.blocked) {
+      showToast('Too many attempts. Try again in 10 minutes.');
+      return;
+    }
+    if (gate.question) {
+      challenge.hidden = false;
+      challenge.dataset.ticket = gate.ticket;
+      $('#human-label').textContent = 'Sign-in check · ' + gate.question + ' = ?';
+      $('#human-response').required = true;
+      $('#human-response').value = '';
+      $('#human-response').focus();
+      return;
+    }
+    challenge.hidden = true;
+    delete challenge.dataset.ticket;
+    $('#human-response').required = false;
+    const result = await supabase.auth.signInWithPassword({
+      email,
+      password,
+      options: { captchaToken: captchaToken() }
+    });
+    resetCaptcha();
+    await supabase.rpc('park_login', {
+      ticket: gate.ticket,
+      outcome: result.error ? 'Failed' : 'Success'
+    });
+    if (result.error) {
+      showToast('Sign-in failed. Check your details or try again later.');
+      return;
+    }
+    data = result.data;
+  } catch {
+    showToast('Could not reach the sign-in service. Check your connection.');
     return;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = 'Sign in';
   }
   linkLogin = false;
   $('#login-password').value = '';
@@ -1276,9 +1507,12 @@ $('#forgot-password').onclick = async (event) => {
     );
     return;
   }
+  if (sitekey && !captchaToken()) return showToast('Complete verification first.');
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    captchaToken: captchaToken(),
     redirectTo: window.location.origin
   });
+  resetCaptcha();
   showToast(error ? error.message : 'Password reset email sent');
 };
 $('#sign-out').onclick = async () => {
@@ -1543,7 +1777,7 @@ function openMoney(b, refund) {
   $('#app-dialog [name=receipt]').required = !refund;
 }
 function payActions(b) {
-  if (b.archived) return '';
+  if (b.archived || !wf.can('payment') || state.overview.closed.includes(parkToday())) return '';
   const actions = [];
   if (b.status !== 'Cancelled' && b.totalCents > (b.paidCents ?? 0)) {
     actions.push(action('pay', 'Add payment', b.id, 'primary'));
@@ -1559,13 +1793,17 @@ function paymentsView() {
       'Payment register',
       'Copy the OR number and amount from the cashier’s receipt. Completing a booking leaves its payment status unchanged.'
     ) +
+    wf.reviews() +
+    (state.overview.closed.includes(parkToday())
+      ? '<p class="panel block">Cashier day closed.</p>'
+      : '') +
     `<div class="toolbar"><input id="table-search" class="search" placeholder="Search reference, OR or customer" aria-label="Search payments"><select id="status-filter" class="btn btn-secondary" aria-label="Booking status"><option value="">All bookings</option>${choices(bookingStatuses)}</select><select id="pay-filter" aria-label="Payment status" class="btn btn-secondary">${choices(['All payments', 'Not recorded', 'Unpaid', 'Partial', 'Fully paid', 'Refunded', 'No charge'])}</select></div>` +
     grid(
       ['Booking', 'Date', 'Booking status', 'Payment status', 'Amount', 'Actions'],
       state.bookings
         .filter((b) => !b.archived)
         .map((b) => [
-          `<strong>${esc(b.customer)}</strong>${esc(b.reference)} <small>${esc(b.name)}</small>${receiptNumbers(b)}`,
+          `<strong>${esc(b.customer)}${b.training ? ' · TEST' : ''}</strong>${esc(b.reference)} <small>${esc(b.name)}</small>${receiptNumbers(b)}`,
           b.date,
           `<span data-event-status class="status ${statusClass(b.status)}">${esc(b.status)}</span>`,
           badge(b),
@@ -1592,7 +1830,7 @@ async function info(b) {
   preview(
     b.reference,
     `<div class="printable slip"><header><img src="/pasig-seal.png" width="52" alt="Pasig seal"><strong>Maybunga Rainforest Park</strong><img src="/pasig.png" width="108" alt="Pasig"></header>
- <h2>Reservation slip · ${esc(b.reference)}</h2><strong>${esc(b.name)} · ${b.status}</strong>
+ <h2>${b.training ? 'TEST · ' : ''}Reservation slip · ${esc(b.reference)}</h2><strong>${esc(b.name)} · ${b.status}</strong>
  <p>${esc(b.customer)} · ${esc(b.contact)}<br>${esc(b.facility)} · ${b.guests || '—'} guests<br>${b.date} · ${slot(b)}</p>
  ${gear ? `<p>${esc(gear)} ${b.returned ? ' · Returned' : ''}</p>` : ''}
  ${paymentSummary(b)}<p>Reservation payment ${amount(b.reservationCents)} ${receiptNumbers(b)}</p>
@@ -1605,13 +1843,18 @@ async function info(b) {
      .join('') || '<p>No transactions recorded</p>'
  }<small>Reservation details only. Keep the official cashier receipt as proof of payment.</small>
  <div class="signatures"><span>Customer signature</span><span>Authorized staff</span></div></div>
- <div class="ops">${action('print', 'Print slip / Save PDF')}${payActions(b)}
- ${!b.archived ? action('edit', 'Edit', b.id) : ''}
- ${gear && !b.returned && !b.archived ? action('return', 'Mark returned', b.id) : ''}
- ${['Completed', 'Cancelled'].includes(b.status) ? action('archive', b.archived ? 'Restore' : 'Archive', b.id) : ''}
+ ${wf.bookingTools(b)}<div class="ops">${action('print', 'Print slip / Save PDF')}${payActions(b)}
+ ${wf.can('booking') && !b.archived ? action('edit', 'Edit', b.id) : ''}
+ ${wf.can('inventory') && gear && !b.returned && !b.archived ? action('return', 'Mark returned', b.id) : ''}
+ ${wf.can('booking') && ['Completed', 'Cancelled'].includes(b.status) ? action('archive', b.archived ? 'Restore' : 'Archive', b.id) : ''}
  ${b.archived && admin() && !ledger(b.id).length ? deleteButton('booking', b) : ''}</div>
  <p>${esc(b.remarks)}</p><h3>Booking history</h3>${data.map((h) => `<p>${timestamp(h.moment)} · ${esc(h.staff_name || 'System')} · ${esc(h.operation)}<small>${historyDetails(h.old_value, h.new_value)}</small></p>`).join('') || '<p>Predates activity tracking</p>'}`
   );
+  const code = $('[data-qr]');
+  if (code) {
+    $('.slip').prepend(code);
+    await wf.qr(b);
+  }
 }
 
 let periodMode = 'Month',
@@ -1623,8 +1866,16 @@ let periodMode = 'Month',
 const daily = () => kind === 'Daily reconciliation';
 let cashier = {};
 function report() {
-  const { start, end } = period(reportDate, daily() ? 'Day' : periodMode);
-  const rows = reportData(kind, start, end, state, cashier);
+  const { start, end } = period(
+    reportDate,
+    daily() ? 'Day' : kind === 'Annual summary' ? 'Year' : periodMode
+  );
+  if (kind === 'Annual summary')
+    return {
+      title: kind + ' ' + reportDate.slice(0, 4),
+      rows: rollup(state, reportDate.slice(0, 4))
+    };
+  const rows = reportData(kind, start, end, official(state), cashier);
   if (daily()) return { title: kind + ' ' + start, rows };
   return { title: kind + ' ' + start + ' to ' + end, rows };
 }
@@ -1636,8 +1887,8 @@ function reportsView() {
       'Events use reservation dates. Collections use payment dates in Manila. Undated opening balances are excluded.',
       action('print', 'Print') + action('pdf', 'PDF') + action('excel', 'Excel', '', 'primary')
     ) +
-    `<div class="toolbar"><select class="btn btn-secondary" id="report-kind" aria-label="Report">${choices(['Bookings', 'Cancelled', 'Equipment', ...(admin() ? ['Outstanding', 'Archived balances', 'Daily reconciliation', 'Collections', 'Facilities', 'Staff transactions'] : [])], kind)}</select><select class="btn btn-secondary" id="period" aria-label="Period" ${daily() ? 'disabled' : ''}>${choices(['Day', 'Week', 'Month', 'Year'], daily() ? 'Day' : periodMode)}</select><input class="search" aria-label="Reporting date" id="report-date" type="date" value="${reportDate}"></div>
- ${daily() ? `<form id="reconcile" class="panel block"><h3>Compare with cashier totals</h3><p class="muted">Enter gross receipts before refunds and refunds issued. Use 0 if none. Differences show system minus cashier. Export to keep this comparison.</p><div class="ops">${amountField('gross', 'Cashier receipts', cashier.gross, true)}${amountField('refunds', 'Cashier refunds', cashier.refunds, true)}<button class="btn btn-primary">Compare</button></div></form>` : ''}
+    `<div class="toolbar"><select class="btn btn-secondary" id="report-kind" aria-label="Report">${choices(['Bookings', 'Cancelled', 'Equipment', ...(admin() ? ['Outstanding', 'Archived balances', 'Annual summary', 'Daily reconciliation', 'Collections', 'Facilities', 'Staff transactions'] : [])], kind)}</select><select class="btn btn-secondary" id="period" aria-label="Period" ${daily() || kind === 'Annual summary' ? 'disabled' : ''}>${choices(['Day', 'Week', 'Month', 'Year'], daily() ? 'Day' : kind === 'Annual summary' ? 'Year' : periodMode)}</select><input class="search" aria-label="Reporting date" id="report-date" type="date" value="${reportDate}"></div>
+ ${daily() ? `<form id="reconcile" class="panel block"><h3>Compare with cashier totals</h3><p class="muted">Enter gross receipts before refunds and refunds issued. Use 0 if none. Differences show system minus cashier. Export to keep this comparison. Test transactions are excluded.</p><div class="ops">${amountField('gross', 'Cashier receipts', cashier.gross, true)}${amountField('refunds', 'Cashier refunds', cashier.refunds, true)}<button class="btn btn-primary">Compare</button>${state.overview.closed.includes(reportDate) ? '<strong>Closed</strong>' : rows.slice(-3).every((r) => r.at(-1) === 0) ? action('day-close', 'Close day') : ''}</div></form>` : ''}
  <div class="printable"><div class="report-title"><img width="100" src="/pasig.png" alt="Pasig"><h2>Maybunga Rainforest Park · ${title}</h2></div>
  ${grid(
    rows[0],
@@ -1650,7 +1901,7 @@ function reportsView() {
            : esc(cell)
        )
      )
- )}</div>`
+ )}<div class="signatures"><span>Prepared by</span><span>Checked by</span></div></div>`
   );
 }
 function bookingAlerts(current, today) {
@@ -1675,7 +1926,7 @@ function availability(date) {
 function scheduleExtra(current, today) {
   const month = today.slice(0, 7);
   const day = current.filter((b) => b.rawDate === today && active(b));
-  const collections = admin() ? dashboardCollections(state, today) : null;
+  const collections = admin() ? dashboardCollections(official(state), today) : null;
   const popular = facilities
     .map((f) => [
       f,
@@ -1706,12 +1957,15 @@ function scheduleExtra(current, today) {
  ${admin() ? `<div><small>Net collected today</small><strong>${collections ? amount(collections.todayCents) : '—'}</strong></div><div><small>Current balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong><small>${unknown.length} unverified · ${archivedDue.length} archived to review</small></div>` : ''}</div>
  <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
  <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts(current, today))}</section></div>
- <div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2><p class="muted">Current bookings with linked customers. For all receipts, open <a href="#" data-view="reports">Reports</a> → Collections.</p>${collections ? months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('') : empty('Unable to verify collections.')}</section>` : ''}
+ ${wf.visible(
+   'charts',
+   `<div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2><p class="muted">Current bookings with linked customers. For all receipts, open <a href="#" data-view="reports">Reports</a> → Collections.</p>${collections ? months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('') : empty('Unable to verify collections.')}</section>` : ''}
  <section class="panel block"><h2>Most booked this month</h2>${popular
    .slice(0, 4)
    .map(([name, n]) => `<div class="line">${name}<strong>${n}</strong></div>`)
-   .join('')}</section></div>
- <section class="panel block"><h2>Recent booking updates</h2>${lines([...current].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`;
+   .join('')}</section></div>`
+ )}
+ ${wf.visible('recent', `<section class="panel block"><h2>Recent booking updates</h2>${lines([...current].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`)}`;
 }
 function venuePage() {
   return (
@@ -1847,14 +2101,14 @@ function resetStaff(id) {
       'password',
       'password',
       '',
-      'required minlength="10" autocomplete="new-password"'
+      'required minlength="14" autocomplete="new-password"'
     ) +
       field(
         'Confirm new password',
         'confirm',
         'password',
         '',
-        'required minlength="10" autocomplete="new-password"'
+        'required minlength="14" autocomplete="new-password"'
       ),
     'Reset password',
     async (v) => {
@@ -1864,7 +2118,7 @@ function resetStaff(id) {
       });
       if (error || !data?.reset)
         throw Error(
-          'Password reset failed. Confirm the employee is active and use at least 10 characters.'
+          'Password reset failed. Confirm the employee is active and use at least 14 characters.'
         );
       return 'Password reset';
     }
@@ -1897,6 +2151,16 @@ document.addEventListener('click', async (event) => {
       )
         await commit(supabase.rpc('set_customer_archive', { cid: c.id, hide: !c.archived }));
     }
+    if (op.startsWith('wf-')) await wf.handle(op, id);
+    if (
+      op === 'day-close' &&
+      confirm(
+        'Finalize ' + reportDate + '? This locks that day against further payments and refunds.'
+      )
+    )
+      await commit(
+        supabase.rpc('park_action', { cmd: 'close', p: { due: reportDate, ...cashier } })
+      );
     if (op === 'info') await info(b);
     if (op === 'edit') openBooking(b);
     if (
@@ -1987,7 +2251,9 @@ function bindOps() {
     compare.oninput = () => {
       compare.dataset.dirty = 'true';
       document
-        .querySelectorAll('[data-op="print"],[data-op="pdf"],[data-op="excel"]')
+        .querySelectorAll(
+          '[data-op="day-close"],[data-op="print"],[data-op="pdf"],[data-op="excel"]'
+        )
         .forEach((el) => (el.disabled = true));
       $('.printable').hidden = true;
     };
@@ -2042,4 +2308,28 @@ function paginate() {
   draw();
 }
 
+const wf = createWorkflows({
+  state,
+  db: supabase,
+  action,
+  field,
+  dialog,
+  preview,
+  commit,
+  runOp,
+  admin,
+  amount,
+  render,
+  updateAccount,
+  openBooking,
+  showToast,
+  changeBooking
+});
+function syncLabel(label, error = false) {
+  const indicator = $('#sync-state');
+  indicator.textContent = label;
+  indicator.classList.toggle('failed', error);
+}
+window.addEventListener('offline', () => syncLabel('Offline', true));
+window.addEventListener('online', () => refreshTeam(true));
 bootstrapAuth();

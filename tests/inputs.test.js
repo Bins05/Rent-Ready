@@ -35,8 +35,10 @@ test('the browser policy limits scripts, form destinations and Supabase connecti
       return [directive, values];
     })
   );
-  for (const key of ['script-src', 'form-action'])
-    assert.deepEqual(directives.get(key), ["'self'"]);
+  const provider = 'https://challenges.cloudflare.com';
+  assert.deepEqual(directives.get('script-src'), ["'self'", provider]);
+  assert.deepEqual(directives.get('frame-src'), [provider]);
+  assert.deepEqual(directives.get('form-action'), ["'self'"]);
   for (const key of ['base-uri', 'frame-ancestors', 'object-src', 'script-src-attr'])
     assert.deepEqual(directives.get(key), ["'none'"]);
   const [self, https, wss] = directives.get('connect-src');

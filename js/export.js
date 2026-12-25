@@ -3,7 +3,7 @@ export async function downloadReport(type, title, rows) {
   const filename = 'MRP-' + title.replace(/[^a-z0-9]+/gi, '-');
   if (type === 'excel') {
     const { default: write } = await import('write-excel-file/browser');
-    const sheet = [[park], [title], ...rows].map((row, i) =>
+    const sheet = [[park], [title], ...rows, [], ['Prepared by', '', 'Checked by']].map((row, i) =>
       row.map((value) => ({
         value: value ?? '',
         type: typeof value === 'number' ? Number : String,
@@ -33,5 +33,12 @@ export async function downloadReport(type, title, rows) {
     styles: { fontSize: 9, cellPadding: 2.6 },
     headStyles: { fillColor: [32, 88, 180] }
   });
+  let y = doc.lastAutoTable.finalY + 18;
+  if (y > doc.internal.pageSize.height - 10) {
+    doc.addPage();
+    y = 25;
+  }
+  doc.text('Prepared by __________________', 14, y);
+  doc.text('Checked by __________________', 110, y);
   doc.save(filename + '.pdf');
 }
