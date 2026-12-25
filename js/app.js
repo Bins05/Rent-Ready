@@ -1,3 +1,4 @@
+import { escapeHtml, bookingFields } from './inputs.js';
 import { monitorIdle, minutesFor, timeouts } from './inactivity.js';
 import {
   sharedRemaining,
@@ -45,12 +46,6 @@ const state = {
 };
 
 const $ = (selector) => document.querySelector(selector);
-const escapeHtml = (value) =>
-  String(value ?? '').replace(
-    /[&<>'"]/g,
-    (character) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]
-  );
 const formatDate = (value) =>
   value
     ? new Date(`${value}T00:00:00`).toLocaleDateString('en-PH', {
@@ -221,7 +216,7 @@ function equipmentList() {
  <span>${capacityLeft(item, inventoryDate)} available / ${item.stock} total<small>${reserved(onDay(inventoryDate), item.id)} peak reserved · ${item.damaged} damaged · ${item.missing} missing</small></span>
  <button class="btn btn-ghost" data-edit-item="${item.id}" aria-label="Edit ${escapeHtml(item.name)}">Edit</button>
  ${deleteButton('equipment', item)}`
-           : `<button class="btn btn-secondary" data-basic="${item.name}">Set quantity</button>`
+           : `<button class="btn btn-secondary" data-basic="${escapeHtml(item.name)}">Set quantity</button>`
        }</li>`
    )
    .join('')}</ul></section>`;
@@ -238,7 +233,7 @@ function listView(type) {
     .filter((b) => b.archived === archive)
     .map(
       (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
- <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${i.reference}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
+ <td><strong>${escapeHtml(i.name)}</strong><button class="facility-edit" data-op="info" data-id="${i.id}">${esc(i.reference)}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i, true)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
@@ -920,7 +915,7 @@ function openBooking(booking) {
 function dialog(title, fields, button, save) {
   const modal = $('#app-dialog');
   modal.scrollTop = 0;
-  modal.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${title}</h2></div><form class="dialog-form">${fields}<div role="alert" hidden></div><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button type="submit" class="btn btn-primary">${button}</button></div></form>`;
+  modal.innerHTML = `<div class="dialog-head"><h2 id="dialog-title">${escapeHtml(title)}</h2></div><form class="dialog-form">${fields}<div role="alert" hidden></div><div class="dialog-actions"><button type="button" class="btn btn-secondary" data-close-dialog>Cancel</button><button type="submit" class="btn btn-primary">${escapeHtml(button)}</button></div></form>`;
   const form = modal.querySelector('form');
   const status = form.elements.namedItem('status');
   if (status)
@@ -1502,7 +1497,7 @@ function bookingPayload(v, b, token) {
   if (b && money.total_cents < b.paidCents)
     throw Error('Refund the difference before reducing the total.');
   return {
-    ...v,
+    ...bookingFields(v),
     id: b?.id,
     revision: b?.revision,
     token,
@@ -1570,7 +1565,7 @@ function paymentsView() {
       state.bookings
         .filter((b) => !b.archived)
         .map((b) => [
-          `<strong>${esc(b.customer)}</strong>${b.reference} <small>${esc(b.name)}</small>${receiptNumbers(b)}`,
+          `<strong>${esc(b.customer)}</strong>${esc(b.reference)} <small>${esc(b.name)}</small>${receiptNumbers(b)}`,
           b.date,
           `<span data-event-status class="status ${statusClass(b.status)}">${esc(b.status)}</span>`,
           badge(b),
@@ -1597,7 +1592,7 @@ async function info(b) {
   preview(
     b.reference,
     `<div class="printable slip"><header><img src="/pasig-seal.png" width="52" alt="Pasig seal"><strong>Maybunga Rainforest Park</strong><img src="/pasig.png" width="108" alt="Pasig"></header>
- <h2>Reservation slip · ${b.reference}</h2><strong>${esc(b.name)} · ${b.status}</strong>
+ <h2>Reservation slip · ${esc(b.reference)}</h2><strong>${esc(b.name)} · ${b.status}</strong>
  <p>${esc(b.customer)} · ${esc(b.contact)}<br>${esc(b.facility)} · ${b.guests || '—'} guests<br>${b.date} · ${slot(b)}</p>
  ${gear ? `<p>${esc(gear)} ${b.returned ? ' · Returned' : ''}</p>` : ''}
  ${paymentSummary(b)}<p>Reservation payment ${amount(b.reservationCents)} ${receiptNumbers(b)}</p>
@@ -1805,7 +1800,14 @@ function blockDates() {
     'Block dates',
     async (v) => {
       if (v.ends < v.starts) throw Error('Choose an end date on or after the start date.');
-      await runOp(supabase.from('closures').insert({ ...v, facility: v.facility || null }));
+      await runOp(
+        supabase.from('closures').insert({
+          starts: v.starts,
+          ends: v.ends,
+          reason: v.reason,
+          facility: v.facility || null
+        })
+      );
       return 'Closure scheduled';
     }
   );

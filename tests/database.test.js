@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
+
+// No project URL, credentials or real user data. The Auth shim supplies only the
+// roles, user table and identity function needed by these migrations.
+test('park data policy and booking workflows in disposable Postgres', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  await db.exec(`
+   create role anon;
+   create role authenticated;
+   create role service_role;
+   create schema auth;
+   create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,
+    raw_app_meta_data jsonb,last_sign_in_at timestamptz);
+   create function auth.uid() returns uuid language sql as $$
+     select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+   $$;
+   grant usage on schema auth to authenticated;
+   create publication supabase_realtime;
+ `);
+  const folder = new URL('../supabase/migrations/', import.meta.url);
+  for (const file of readdirSync(folder)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()) {
+    await db.exec(readFileSync(new URL(file, folder), 'utf8'));
+  }
+  await t.test('row policies are enabled for staff, customers and operations', async () => {
+    const expected = [
+      'profiles',
+      'employees',
+      'equipment',
+      'bookings',
+      'customers',
+      'receipts',
+      'activity',
+      'venues',
+      'closures',
+      'park_signal'
+    ].sort();
+    const result = await db.query(
+      "select relname from pg_class where relnamespace='public'::regnamespace and relrowsecurity order by relname"
+    );
+    const enabled = new Set(result.rows.map((r) => r.relname));
+    for (const table of expected) assert.ok(enabled.has(table), table);
+  });
+  await t.test('only staff APIs can record payments and manage accounts', async () => {
+    const permissions = await db.query(`select
+    has_function_privilege('anon','public.save_park_booking(jsonb)','execute') as public_booking,
+    has_function_privilege('anon','public.record_money(uuid,integer,text,text,uuid,boolean)','execute') as public_payment,
+    has_function_privilege('anon','public.set_employee_role(uuid,text)','execute') as public_role,
+    has_function_privilege('authenticated','public.post_park_money(uuid,integer,text,text,uuid,boolean,boolean)','execute') as private_helper,
+    has_table_privilege('authenticated','public.receipts','insert,update,delete') as direct_ledger,
+    has_table_privilege('authenticated','public.activity','insert,update,delete') as direct_log`);
+    for (const [label, granted] of Object.entries(permissions.rows[0]))
+      assert.equal(granted, false, label);
+  });
+  await t.test(
+    'existing staff workflows, account deactivation and refund permissions',
+    async () => {
+      await db.exec(
+        readFileSync(new URL('../supabase/tests/operations.sql', import.meta.url), 'utf8')
+      );
+    }
+  );
+});

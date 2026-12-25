@@ -32,4 +32,12 @@ Apply pending SQL migrations in filename order, then deploy the `invite-employee
 
 Vercel builds with `npm run build` and serves `dist`. Set the two public variables above in Vercel before building. Supabase Realtime publishes changes to `park_signal`. The app also refreshes while visible every 30 seconds and offers manual refresh.
 
+The Vercel browser policy allows API and Realtime connections to the configured Rent Ready project. When changing Supabase projects, update the HTTPS and WSS origins in `vercel.json` together with the public environment variables. Keep the allowed origins specific to that deployment.
+
+## Staff data safeguards
+
+- Send database values through Supabase client methods or typed function parameters. Keep SQL statements and database identifiers separate from form values. Booking and closure forms send only their expected fields.
+- Enforce staff access in database policies and server functions. Keep administrator credentials on the server. Render saved text using `textContent` or escape it before including it in HTML text and quoted attributes.
+- Run `npm run check` before deploying. Confirm the staff permissions and text handling tests still pass after any database or form changes.
+
 See the [verification checklist](VERIFICATION.md).

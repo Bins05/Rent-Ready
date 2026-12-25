@@ -4,7 +4,9 @@
 
 Run `npm ci`, `npm run check`, and `npm run build`. The Node tests cover the calendar, payments, equipment availability, Manila reporting dates, and staff totals.
 
-Apply the migration chain to an isolated test database with Supabase Auth. Run the SQL checks with a test connection that can create the fixture users and switch to the authenticated role.
+The test suite builds a disposable PostgreSQL database in memory with PGlite. It runs the migrations, checks table policies and grants, and executes the booking and payment tests with simulated staff identities. It never connects to the hosted project. Supabase Auth, the Edge Function, and the production configuration need separate verification.
+
+For a separate staging check, apply the migration chain to an isolated test database with Supabase Auth. Run the SQL checks with a test connection that can create the fixture users and switch to the authenticated role.
 
 ```sh
 psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/operations.sql
