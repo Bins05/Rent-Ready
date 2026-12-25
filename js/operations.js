@@ -13,16 +13,36 @@ export const shift = (day, n) =>
 export const weekStart = (day) => shift(day, -new Date(day).getUTCDay());
 export const active = (b) => !b.archived && ['Pending', 'Confirmed'].includes(b.status);
 
-// Deleting a contact clears customer_id without cancelling the reservation.
-// Keep those bookings on the schedule, but exclude them from customer value.
+// Keep the schedule intact when a contact leaves the directory.
+// Only current, linked bookings contribute to dashboard money figures.
+function linkedBookings(bookings, customers) {
+  const ids = new Set(customers.filter((c) => !c.archived).map((c) => c.id));
+  return bookings.filter((b) => !b.archived && b.customerId && ids.has(b.customerId));
+}
+
 export function dashboardBookings(bookings, customers) {
   const current = bookings.filter((b) => !b.archived);
-  const ids = new Set(customers.map((customer) => customer.id));
-  const valueCents = current.reduce((sum, b) => {
-    if (!b.customerId || !ids.has(b.customerId)) return sum;
-    return b.status === 'Confirmed' || b.status === 'Completed' ? sum + b.totalCents : sum;
-  }, 0);
+  const valueCents = linkedBookings(current, customers).reduce(
+    (sum, b) => (b.status === 'Confirmed' || b.status === 'Completed' ? sum + b.totalCents : sum),
+    0
+  );
   return { current, valueCents };
+}
+
+export function dashboardCollections({ bookings, customers, receipts, failed = [] }, today) {
+  if (failed.some((name) => ['bookings', 'customers', 'receipts', 'connection'].includes(name)))
+    return null;
+  const ids = new Set(linkedBookings(bookings, customers).map((b) => b.id));
+  let todayCents = 0;
+  const byMonth = new Map();
+  for (const r of receipts) {
+    if (!r.recorded || !ids.has(r.booking)) continue;
+    const date = localDate(r.recorded);
+    if (date === today) todayCents += r.amount;
+    const month = date.slice(0, 7);
+    byMonth.set(month, (byMonth.get(month) ?? 0) + r.amount);
+  }
+  return { todayCents, byMonth };
 }
 
 export const slot = (b) =>
