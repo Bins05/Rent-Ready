@@ -109,7 +109,6 @@ const normalizeEquipment = (item) => ({
 });
 const normalizeEmployee = (employee) => ({
   id: employee.id,
-  department: employee.department,
   access: employee.access_list,
   expires: employee.valid_through,
   userId: employee.user_id,

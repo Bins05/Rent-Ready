@@ -137,7 +137,8 @@ export function createWorkflows({
   function queue() {
     return panel(
       'Waitlist (' + data().queue.length + ')',
-      (can('booking') ? button('wait', 'Join waitlist') : '') +
+      '<p class="muted">Keep requests here when a time slot is full. If it opens up, choose Create booking to check availability and reserve it.</p>' +
+        (can('booking') ? button('wait', 'Join waitlist') : '') +
         list(
           data().queue.map((q) =>
             line(
@@ -209,25 +210,26 @@ export function createWorkflows({
   function reviews() {
     return panel(
       'Payment corrections (' + data().reviews.filter((r) => !r.decision).length + ' open)',
-      list(
-        data().reviews.map((r) => {
-          const entry = receipt(r.receipt);
-          return line(
-            (entry?.receipt || 'Receipt') + ' · ' + amount(entry?.amount || 0),
-            [
-              r.reason,
-              person(r.actor),
-              timestamp(r.created),
-              r.decision || 'Awaiting approval'
-            ].join(' · '),
-            admin() && !r.decision
-              ? (r.actor !== state.user.id ? button('approve', 'Approve reversal', r.id) : '') +
-                  button('reject', 'Reject', r.id)
-              : ''
-          );
-        }),
-        'Request a reversal from a payment’s History under Documents and receipts.'
-      )
+      '<p class="muted">Review requests to reverse a payment entered by mistake. Approval adds an offsetting entry and keeps the original receipt. Enter the correct payment separately.</p>' +
+        list(
+          data().reviews.map((r) => {
+            const entry = receipt(r.receipt);
+            return line(
+              (entry?.receipt || 'Receipt') + ' · ' + amount(entry?.amount || 0),
+              [
+                r.reason,
+                person(r.actor),
+                timestamp(r.created),
+                r.decision || 'Awaiting approval'
+              ].join(' · '),
+              admin() && !r.decision
+                ? (r.actor !== state.user.id ? button('approve', 'Approve reversal', r.id) : '') +
+                    button('reject', 'Reject', r.id)
+                : ''
+            );
+          }),
+          'Request a reversal from a payment’s History under Documents and receipts.'
+        )
     );
   }
   function recovery() {
@@ -251,7 +253,7 @@ export function createWorkflows({
     return (
       panel(
         'Security and staff activity',
-        `<div class="ops">${button('sessions', 'Active sessions')}${button('department', 'Department access')}${button('approval', d.approval ? 'Approval required' : 'Approval optional')}</div>
+        `<div class="ops">${button('sessions', 'Active sessions')}${button('approval', d.approval ? 'Approval required' : 'Approval optional')}</div>
   <p>Last verified snapshot · ${d.backup ? timestamp(d.backup) : 'Pending'}</p>
   ${panel('Recent sign-in activity', list(d.attempts.map((a) => line(a.result, timestamp(a.started)))))}
   ${panel(
@@ -274,57 +276,30 @@ export function createWorkflows({
   }
   const accessButton = (e) =>
     e.role === 'employee'
-      ? button('rights', e.department + (e.expires ? ' · until ' + e.expires : ''), e.userId)
+      ? button('rights', 'Permissions' + (e.expires ? ' · until ' + e.expires : ''), e.userId)
       : '';
   const settings = () =>
     `<div class="setting"><div><strong>Account security</strong><small>Use an authenticator and manage open sessions.</small></div><div class="ops">${button('sessions', 'Sessions')}${button('mfa', 'Authenticator')}</div></div><div class="setting"><span class="avatar" data-portrait="${state.user.id}">${esc(state.user.email?.[0]?.toUpperCase())}</span><strong>Personalize</strong><div class="ops">${button('portrait', 'Profile photo')}${button('widgets', 'Widgets')}</div></div>`;
-  function accessForm(e, department) {
-    const departments = data().departments;
-    const checked =
-      e?.access ||
-      department?.allowed ||
-      departments.find((d) => d.name === e?.department)?.allowed ||
-      [];
+  function accessForm(e) {
+    if (!e || !Array.isArray(e.access)) throw Error('Refresh to load employee permissions.');
     dialog(
-      e ? 'Employee access' : 'Department permissions',
-      e
-        ? select(
-            'Department',
-            'department',
-            departments.map((d) => [d.name, d.name]),
-            e.department
-          ) +
-            field('Last working day (optional)', 'due', 'date', e.expires || '') +
-            tick('inherit', 'Inherit department permissions', !e.access)
-        : field(
-            'Department name',
-            'department',
-            'text',
-            department?.name || '',
-            'required maxlength="50"'
-          ),
+      'Employee permissions',
+      field('Last working day (optional)', 'due', 'date', e.expires || '') +
+        `<fieldset class="permission-list"><legend>Allowed changes for ${esc(e.name)}</legend>${Object.entries(
+          rights
+        )
+          .map(([key, label]) => tick(key, label, e.access.includes(key)))
+          .join(
+            ''
+          )}</fieldset><small>Leave all boxes unchecked for view-only access to shared park records.</small>`,
       'Save permissions',
       (v) =>
-        save(e ? 'access' : 'department', {
-          id: e?.userId,
-          department: v.department,
+        save('access', {
+          id: e.userId,
           due: v.due,
-          rights: v.inherit ? undefined : Object.keys(rights).filter((r) => v[r])
+          rights: Object.keys(rights).filter((r) => v[r])
         })
     );
-    const controls = $('#app-dialog form');
-    controls.querySelector('[role=alert]').insertAdjacentHTML(
-      'beforebegin',
-      `<fieldset class="permission-list"><legend>Allowed changes</legend>${Object.entries(rights)
-        .map(([key, label]) => tick(key, label, checked.includes(key)))
-        .join('')}</fieldset><small>Staff can still view shared park records.</small>`
-    );
-    if (e) {
-      const show = () =>
-        (controls.querySelector('fieldset').disabled = controls.elements.inherit.checked);
-      controls.elements.inherit.onchange = show;
-      show();
-    }
   }
   async function sessions() {
     const rows = await runOp(db.rpc('park_sessions'));
@@ -520,24 +495,6 @@ export function createWorkflows({
             call('decide', { id, decision: op === 'wf-approve' ? 'Approved' : 'Rejected' })
           );
         break;
-      case 'department':
-        return preview(
-          'Department access',
-          d.departments
-            .map((a) =>
-              line(
-                a.name,
-                a.allowed.map((k) => rights[k]).join(', ') || 'View only',
-                button('policy', 'Edit', a.name)
-              )
-            )
-            .join('') + button('policy', 'Add department')
-        );
-      case 'policy':
-        return accessForm(
-          null,
-          d.departments.find((a) => a.name === id)
-        );
       case 'rights':
         return accessForm(emp(id));
       case 'approval':
