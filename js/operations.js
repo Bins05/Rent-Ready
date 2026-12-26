@@ -15,7 +15,7 @@ export const active = (b) => !b.archived && ['Pending', 'Confirmed'].includes(b.
 
 // Keep the schedule intact when a contact leaves the directory.
 // Only current, linked bookings contribute to dashboard money figures.
-function linkedBookings(bookings, customers) {
+export function linkedBookings(bookings, customers) {
   const ids = new Set(customers.filter((c) => !c.archived).map((c) => c.id));
   return bookings.filter((b) => !b.archived && b.customerId && ids.has(b.customerId));
 }

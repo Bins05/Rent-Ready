@@ -1,3 +1,4 @@
+import { dashboard } from './dashboard.js';
 import { createWorkflows } from './workflows.js';
 import { official, rollup, checkPassword, timeline } from './park.js';
 import { escapeHtml, bookingFields } from './inputs.js';
@@ -7,7 +8,6 @@ import {
   tooEarly,
   unresolved,
   matchingCustomer,
-  dashboardCollections,
   timestamp,
   shift,
   weekStart,
@@ -16,7 +16,6 @@ import {
   overlaps,
   reserved,
   paymentState,
-  dashboardBookings,
   period,
   reportData
 } from './operations.js';
@@ -129,66 +128,6 @@ const normalizeCustomer = (customer) => ({
 function statusClass(status) {
   return status.toLowerCase();
 }
-function bookingRows(items) {
-  return items
-    .map(
-      (booking) => `<button class="booking-row" data-view="calendar" data-jump="${booking.rawDate}">
-    <div><p class="booking-name">${escapeHtml(booking.name)}</p><p class="booking-sub">${escapeHtml(booking.customer)} · ${escapeHtml(booking.facility || 'Unspecified')}</p></div>
-    <div class="booking-sub">${escapeHtml(booking.date)} · ${slot(booking)}</div>
-    <span class="status ${statusClass(booking.status)}">${booking.status}</span>
-    <div class="amount">${peso(booking.total)}<small>total</small></div>
-  </button>`
-    )
-    .join('');
-}
-
-function metric(title, value, note, view) {
-  return `<button class="stat-card" data-view="${view}"><span class="stat-top">${title} <span aria-hidden="true">↗</span></span><strong class="stat-value">${value}</strong><span class="stat-note">${note}</span></button>`;
-}
-function dashboard() {
-  const today = parkToday();
-  const { current, valueCents } = dashboardBookings(official(state).bookings, state.customers);
-  const valueAvailable = !state.failed.some((name) => name === 'bookings' || name === 'customers');
-  const upcoming = current.filter((b) => b.rawDate >= today && active(b));
-  const pending = upcoming.filter((b) => b.status === 'Pending').length;
-  const low = state.equipment
-    .map((i) => ({ ...i, stock: capacityLeft(i, today) }))
-    .filter((i) => i.stock <= 2)
-    .sort((a, b) => a.stock - b.stock);
-  const name = String(state.user.user_metadata?.full_name || '')
-    .trim()
-    .split(' ')[0];
-  return `<div class="page-intro park-intro"><div><h2>Welcome back${name ? ', ' + escapeHtml(name) : ''}</h2><p class="muted">${upcoming.filter((b) => b.rawDate === today).length} scheduled today · ${pending} awaiting confirmation</p></div><img class="pasig-banner" src="/pasig.png" width="360" height="133" alt="Lungsod ng Pasig — Umaagos ang Pag-asa"></div>
- ${wf.range()}${wf.daily()}
- ${wf.visible(
-   'metrics',
-   `<section class="stats-grid"  aria-label="Rental overview">
- ${metric('Upcoming bookings', upcoming.length, 'From today onward', 'bookings')}
- ${admin() ? metric('Booking value', valueAvailable ? amount(valueCents) : '—', valueAvailable ? 'Confirmed & completed with current customers' : 'Refresh to load records', 'bookings') : metric('Pending', pending, 'Awaiting confirmation', 'bookings')}
- ${metric('Equipment', state.equipment.length, low.length + ' low or out of stock', 'equipment')}
- ${metric('Customers', state.customers.filter((c) => !c.archived).length, 'Customer directory', 'customers')}
- </section>`
- )}
- ${wf.visible(
-   'upcoming',
-   `<div class="dashboard-grid"><section class="panel"><div class="panel-head"><h2>Upcoming bookings</h2><a href="#" data-view="calendar">Calendar →</a></div>
- <div class="booking-list">${bookingRows(upcoming.slice(0, 6)) || '<div class="empty">No upcoming bookings.</div>'}</div></section>
- <section class="panel"><div class="panel-head"><h2>Stock alerts</h2><a href="#" data-view="equipment">Inventory →</a></div>
- <div class="booking-list">${
-   low
-     .slice(0, 6)
-     .map(
-       (i) =>
-         `<button class="stock-line" data-edit-item="${i.id}"><strong>${escapeHtml(i.name)}</strong><span class="status ${i.stock ? 'pending' : 'cancelled'}">${i.stock} left</span></button>`
-     )
-     .join('') ||
-   '<div class="empty">' +
-     (state.equipment.length ? 'All items have more than two units.' : 'No equipment yet.') +
-     '</div>'
- }</div></section></div>`
- )}${scheduleExtra(current, today)}`;
-}
-
 const facilities = [
   'Park Pavilion',
   'Senior Citizen Park',
@@ -267,6 +206,7 @@ function listView(type) {
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment status</th><th>Booking status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
 }
 
+let dashboardList = 'upcoming';
 let archivedContacts = false;
 function customerView() {
   const contacts = state.customers.filter((c) => !!c.archived === archivedContacts);
@@ -407,7 +347,7 @@ function render() {
   };
   $('#page-title').textContent = titles[state.view] || 'Dashboard';
   const pages = {
-    dashboard,
+    dashboard: () => dashboard(state, parkToday(), dashboardList, capacityLeft),
     bookings: () => listView('bookings'),
     equipment: equipmentList,
     calendar: calendarView,
@@ -475,6 +415,9 @@ function render() {
       (item.onclick = (event) => {
         event.preventDefault();
         if (item.dataset.view === 'bookings') archive = false;
+        if (item.dataset.view === 'customers') archivedContacts = false;
+        if (item.dataset.view === 'equipment' && state.view === 'dashboard')
+          inventoryDate = parkToday();
         if (item.dataset.jump) {
           selectedDay = item.dataset.jump;
           calendarFacility = '';
@@ -835,8 +778,8 @@ function showAuth() {
   kind = 'Bookings';
   archive = false;
   archivedContacts = false;
+  dashboardList = 'upcoming';
   cashier = {};
-  syncNavigation();
   state.role = 'employee';
   syncNavigation();
   $('#workspace-user').textContent = '';
@@ -1887,15 +1830,6 @@ function reportsView() {
  )}<div class="signatures"><span>Prepared by</span><span>Checked by</span></div></div>`
   );
 }
-function bookingAlerts(current, today) {
-  return current.filter(
-    (b) =>
-      active(b) &&
-      b.rawDate >= today &&
-      b.totalCents > 0 &&
-      (b.paidCents === null || b.paidCents < b.totalCents)
-  );
-}
 function availability(date) {
   return `<div class="availability">${facilities
     .filter((f) => !calendarFacility || calendarFacility === f)
@@ -1905,50 +1839,6 @@ function availability(date) {
       return `<div><strong>${f}</strong><small>${note ? 'Closed · ' + esc(note.reason) : n ? n + ' reserved slot' + (n === 1 ? '' : 's') : 'Available'}</small></div>`;
     })
     .join('')}</div>`;
-}
-function scheduleExtra(current, today) {
-  const month = today.slice(0, 7);
-  const day = current.filter((b) => b.rawDate === today && active(b));
-  const collections = admin() ? dashboardCollections(official(state), today) : null;
-  const popular = facilities
-    .map((f) => [
-      f,
-      current.filter(
-        (b) => b.rawDate.startsWith(month) && b.facility === f && b.status !== 'Cancelled'
-      ).length
-    ])
-    .sort((a, b) => b[1] - a[1]);
-  const months = Array.from({ length: 6 }, (_, i) => monthDays(today, i - 5).prefix);
-  const series = months.map((m) => collections?.byMonth.get(m) ?? 0);
-  const unknown = current.filter((b) => unresolved(b) && b.paidCents === null);
-  const archivedDue = state.bookings.filter((b) => b.archived && unresolved(b));
-  const outstanding = current.filter(
-    (b) => b.status !== 'Cancelled' && b.paidCents !== null && b.paidCents < b.totalCents
-  );
-  const free = facilities.filter(
-    (f) => !closing(f, today) && !day.some((b) => b.facility === f)
-  ).length;
-  const lines = (rows) =>
-    rows
-      .slice(0, 5)
-      .map(
-        (b) =>
-          `<div class="line"><div><strong>${esc(b.facility)} · ${esc(b.name)}</strong><small>${b.date} · ${slot(b)} · ${esc(b.customer)}</small>${badge(b)}</div>${action('info', 'View', b.id)}</div>`
-      )
-      .join('') || empty('No matching bookings');
-  return `<div class="kpis"><div><small>Today’s events</small><strong>${day.length}</strong></div><div><small>Unreserved today</small><strong>${free} / ${facilities.length}</strong></div>
- ${admin() ? `<div><small>Net collected today</small><strong>${collections ? amount(collections.todayCents) : '—'}</strong></div><div><small>Current balances</small><strong>${amount(outstanding.reduce((n, b) => n + b.totalCents - b.paidCents, 0))}</strong><small>${unknown.length} unverified · ${archivedDue.length} archived to review</small></div>` : ''}</div>
- <div class="dashboard-grid"><section class="panel block"><h2>Today’s schedule</h2>${day.length ? lines(day) : empty('No reservations today.')}</section>
- <section class="panel block"><h2>Upcoming balances</h2>${lines(bookingAlerts(current, today))}</section></div>
- ${wf.visible(
-   'charts',
-   `<div class="dashboard-grid">${admin() ? `<section class="panel block"><h2>Monthly net collections</h2><p class="muted">Current bookings with linked customers. For all receipts, open <a href="#" data-view="reports">Reports</a> → Collections.</p>${collections ? months.map((m, i) => `<div class="bar"><span>${m}</span><meter min="0" max="${Math.max(1, ...series.map(Math.abs))}" value="${Math.abs(series[i])}"></meter><strong>${amount(series[i])}</strong></div>`).join('') : empty('Unable to verify collections.')}</section>` : ''}
- <section class="panel block"><h2>Most booked this month</h2>${popular
-   .slice(0, 4)
-   .map(([name, n]) => `<div class="line">${name}<strong>${n}</strong></div>`)
-   .join('')}</section></div>`
- )}
- ${wf.visible('recent', `<section class="panel block"><h2>Recent booking updates</h2>${lines([...current].sort((a, b) => b.updated.localeCompare(a.updated)))}</section>`)}`;
 }
 function venuePage() {
   return (
@@ -2114,6 +2004,12 @@ document.addEventListener('click', async (event) => {
   const b = getBooking(id);
   button.disabled = true;
   try {
+    if (op === 'dashboard-list') {
+      dashboardList = id;
+      render();
+      $('.booking-filters [aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
     if (op === 'contacts-toggle') {
       archivedContacts = !archivedContacts;
       render();
@@ -2302,7 +2198,6 @@ const wf = createWorkflows({
   runOp,
   admin,
   amount,
-  render,
   updateAccount,
   showToast,
   changeBooking

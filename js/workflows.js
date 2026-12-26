@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from './inputs.js';
 import { parkToday } from './month.js';
-import { timestamp, unresolved, slot, shift } from './operations.js';
-import { windowStats } from './park.js';
+import { timestamp, slot } from './operations.js';
+import { widgets, widgetHidden } from './dashboard.js';
 
 const $ = (s) => document.querySelector(s);
 const rights = {
@@ -9,14 +9,6 @@ const rights = {
   payment: 'Record payments',
   customer: 'Edit customers',
   inventory: 'Manage equipment'
-};
-const widgets = {
-  metrics: 'Overview cards',
-  upcoming: 'Upcoming and stock',
-  daily: 'Daily operations',
-  charts: 'Collections and popularity',
-  recent: 'Recent updates',
-  usage: 'Facility utilization'
 };
 const panel = (title, content, open = false) =>
   `<details class="panel fold" ${open ? 'open' : ''}><summary>${esc(title)}</summary><div class="fold-content">${content}</div></details>`;
@@ -53,7 +45,6 @@ export function createWorkflows({
   runOp,
   admin,
   amount,
-  render,
   updateAccount,
   showToast,
   changeBooking
@@ -72,65 +63,6 @@ export function createWorkflows({
   const fileLink = (f) => button('download', f.filename, f.id);
   const watch = () =>
     data().stock.filter((s) => !s.resolved && (s.kind === 'Damage' || s.due <= today()));
-  const hidden = (key) => state.user?.user_metadata?.hidden_widgets?.includes?.(key);
-  const visible = (key, html) => (hidden(key) ? '' : html);
-  let day = today(),
-    mode = 'Month';
-  function range() {
-    const r = windowStats(state, day, mode);
-    return `<section class="panel block range"><div class="range-top"><div><h2>Park activity</h2><small>${r.start} – ${r.end}</small></div><div class="ops"><select class="btn btn-secondary" aria-label="Dashboard range" id="range-mode">${options(
-      ['Day', 'Week', 'Month', 'Year'].map((m) => [m, m]),
-      mode
-    )}</select><input class="search" id="range-day" type="date" value="${day}" aria-label="Dashboard date">${button('widgets', 'Customize')}</div></div>
-  <div class="range-totals"><strong>${r.count} reservations</strong>${admin() ? `<strong>${amount(r.collected)} net collected</strong>` : ''}</div>
-  ${visible('usage', panel('Facility utilization', `<p class="muted">Reserved hours as a share of calendar hours. Shared time is counted once.</p>${r.utilization.map((v) => `<div class="use-row"><span>${esc(v.name)}</span><meter max="100" value="${v.percent}"></meter><strong>${+v.hours.toFixed(2)} h · ${+v.percent.toFixed(2)}%</strong></div>`).join('')}`))}
-  </section>`;
-  }
-  function daily() {
-    const arrivals = state.bookings.filter(
-      (b) => !b.archived && !b.training && b.rawDate === today() && b.status === 'Confirmed'
-    );
-    const returns = data().stock.filter((s) => s.kind === 'Loan' && !s.resolved);
-    const balances = state.bookings.filter(
-      (b) => unresolved(b) && !b.archived && !b.training && b.rawDate <= shift(today(), 7)
-    );
-    return visible(
-      'daily',
-      panel(
-        `Front desk · ${arrivals.length} arrivals · ${returns.length} loans · ${balances.length} payment reminders`,
-        list([
-          ...arrivals.map((b) =>
-            line(
-              b.name,
-              slot(b) + ' · ' + (b.arrived ? 'Checked in' : 'Expected'),
-              action('info', 'View', b.id)
-            )
-          ),
-          ...returns.map((s) =>
-            line(
-              item(s.item) + ' × ' + s.quantity,
-              'Return by ' + s.due,
-              button('resolve', 'Check in', s.id)
-            )
-          ),
-          ...watch()
-            .filter((s) => s.kind !== 'Loan')
-            .map((s) => line(item(s.item), s.kind + ' · ' + s.note)),
-          ...balances.map((b) =>
-            line(
-              b.customer,
-              b.date +
-                ' · ' +
-                (b.paidCents == null
-                  ? 'Check payment'
-                  : amount(b.totalCents - b.paidCents) + ' due'),
-              action('info', 'Review', b.id)
-            )
-          )
-        ])
-      )
-    );
-  }
   function bookingTools(b) {
     const files = data().files.filter((f) => f.booking === b.id);
     return `<img class="verify-code" alt="Staff verification QR" data-qr="${b.id}" hidden>
@@ -252,18 +184,6 @@ export function createWorkflows({
     return { ...file, url: 'data:' + file.mime + ';base64,' + file.content.replace(/\s/g, '') };
   }
   function bind() {
-    if ($('#range-mode')) {
-      $('#range-mode').onchange = (e) => {
-        mode = e.target.value;
-        render();
-      };
-      $('#range-day').onchange = (e) => {
-        if (e.target.value) {
-          day = e.target.value;
-          render();
-        }
-      };
-    }
     for (const node of document.querySelectorAll('[data-portrait]')) {
       const found = data()?.files?.find((f) => f.portrait === node.dataset.portrait);
       if (found)
@@ -386,7 +306,8 @@ export function createWorkflows({
         return dialog(
           'Dashboard widgets',
           Object.entries(widgets)
-            .map(([key, label]) => tick(key, label, !hidden(key)))
+            .filter(([key]) => key !== 'charts' || admin())
+            .map(([key, label]) => tick(key, label, !widgetHidden(state, key)))
             .join(''),
           'Save layout',
           (v) =>
@@ -462,9 +383,6 @@ export function createWorkflows({
     }
   }
   return {
-    range,
-    daily,
-    visible,
     bookingTools,
     qr,
     equipment,
