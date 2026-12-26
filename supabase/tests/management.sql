@@ -28,7 +28,7 @@ begin
  perform set_config('request.jwt.claim.sub',e::text,true);
  c:=public.save_customer('Example','','');
  insert into public.equipment(name,stock,owner_id) values('Table',10,e) returning id into i;
- p:=jsonb_build_object('customerId',c,'name','Class','remarks','','facility','Rizal Pavilion','date',d,'start','08:00','end','10:00','guests',5,'token',gen_random_uuid(),'total',10000,'reservation',0,'paid',0,'status','confirmed','gear',jsonb_build_object(i::text,3),'method','Cash','occurrences',2);
+ p:=jsonb_build_object('customerId',c,'name','Class','remarks','','facility','Park Pavilion','date',d,'start','08:00','end','10:00','guests',5,'token',gen_random_uuid(),'total',10000,'reservation',0,'paid',0,'status','confirmed','gear',jsonb_build_object(i::text,3),'method','Cash','occurrences',2);
  begin perform public.save_park_booking(p); raise exception 'approval';exception when others then if sqlerrm not like 'Administrator approval%' then raise;end if;end;
  b:=public.save_park_booking(p||'{"status":"pending"}');
  if (select count(*) from public.bookings where series_id is not null)<>2 then raise exception 'series';end if;

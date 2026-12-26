@@ -190,7 +190,7 @@ function dashboard() {
 }
 
 const facilities = [
-  'Rizal Pavilion',
+  'Park Pavilion',
   'Senior Citizen Park',
   'Amphitheater',
   'Boating Lagoon',

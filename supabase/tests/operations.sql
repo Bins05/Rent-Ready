@@ -18,7 +18,7 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; c uuid; other uuid;
   raise exception 'Staff role change must require an administrator';
  exception when others then if sqlerrm not like 'Admin access required%' then raise;end if;end;
  insert into public.equipment(name,stock,owner_id) values('Temporary',10,e) returning id into i;
- p:=jsonb_build_object('name','Teachers'' Day & Family Picnic','customer','Temporary','date','2097-02-03','facility','Rizal Pavilion','start','08:00','end','10:00','guests',1,'token',gen_random_uuid(),'reservation',3000,'paid',3000,'total',10000,'status','pending','remarks','Table labels <A> & "B"','gear',jsonb_build_object(i::text,6),'method','Cash','receipt','0003');
+ p:=jsonb_build_object('name','Teachers'' Day & Family Picnic','customer','Temporary','date','2097-02-03','facility','Park Pavilion','start','08:00','end','10:00','guests',1,'token',gen_random_uuid(),'reservation',3000,'paid',3000,'total',10000,'status','pending','remarks','Table labels <A> & "B"','gear',jsonb_build_object(i::text,6),'method','Cash','receipt','0003');
  b:=public.save_park_booking(p);
  if not exists(select from public.bookings where id=b and event_name=p->>'name' and remarks=p->>'remarks')
  then raise exception 'Reservation text did not round-trip';end if;
