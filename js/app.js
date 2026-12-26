@@ -555,7 +555,7 @@ function adminPanel() {
         )
         .join('')
     : '<div class="empty">No employee records yet.</div>';
-  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>${wf.recovery()}`;
+  return `<div class="page-intro"><div><h2>Staff access</h2><p class="muted">Add staff or change their roles.</p></div><button class="btn btn-primary" data-action="add-employee">+ Add employee</button></div><section class="panel"><div class="panel-head"><h2>Team members</h2><span class="muted">${state.employees.length} members</span></div><div class="member-list">${members}</div></section><p class="muted">Deactivation blocks park access and preserves booking and payment history.</p>`;
 }
 
 let revision = 0;

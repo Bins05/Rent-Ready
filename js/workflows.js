@@ -177,22 +177,6 @@ export function createWorkflows({
   ${admin() ? panel('Inventory adjustment history', list(state.activity.filter((a) => a.entity === 'equipment').map((a) => line(a.after_data?.name || a.before_data?.name, [timestamp(a.at_time), a.staff, 'Stock ' + (a.before_data?.stock ?? 0) + ' → ' + (a.after_data?.stock ?? 0), 'Damaged ' + (a.after_data?.damaged ?? 0), 'Missing ' + (a.after_data?.missing ?? 0)].join(' · '))))) : ''}`
     );
   }
-  function recovery() {
-    return panel(
-      'Recovery center',
-      list(
-        [
-          ...state.bookings
-            .filter((b) => b.archived)
-            .map((b) => line(b.reference, b.name, action('archive', 'Restore', b.id))),
-          ...state.customers
-            .filter((c) => c.archived)
-            .map((c) => line(c.name, 'Customer', action('customer-archive', 'Restore', c.id)))
-        ],
-        'No archived records.'
-      )
-    );
-  }
   const accessButton = (e) =>
     e.role === 'employee'
       ? button('rights', 'Permissions' + (e.expires ? ' · until ' + e.expires : ''), e.userId)
@@ -483,7 +467,6 @@ export function createWorkflows({
     visible,
     bookingTools,
     qr,
-    recovery,
     equipment,
     settings,
     bind,
