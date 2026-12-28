@@ -68,6 +68,7 @@ export function paymentState(b, rows) {
   return b.paidCents ? 'Partial' : 'Unpaid';
 }
 export function period(day, mode) {
+  if (mode === 'All dates') return { start: null, end: null };
   const start =
     mode === 'Week'
       ? weekStart(day)
@@ -126,11 +127,44 @@ export function matchingCustomer(rows, { name, email, phone }, id) {
   );
 }
 
+function inPeriod(day, start, end) {
+  return Boolean(day) && (!start || day >= start) && (!end || day <= end);
+}
+
+// The schedule and event reports follow the booked date, including reschedules.
+export function bookingsInPeriod(bookings, { start, end }, archived = false) {
+  return bookings.filter(
+    (b) => Boolean(b.archived) === archived && inPeriod(b.rawDate, start, end)
+  );
+}
+
+export function facilitySummary(venues, bookings) {
+  const groups = new Map(venues.map((v) => [v.name, []]));
+  for (const b of bookings) {
+    const name = b.facility || 'Unspecified';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(b);
+  }
+  const summarize = (name, entries) => ({
+    name,
+    count: entries.length,
+    cancelled: entries.filter((b) => b.status === 'Cancelled').length,
+    guests: entries.reduce((n, b) => n + (b.status === 'Cancelled' ? 0 : b.guests || 0), 0),
+    paidCents: entries.reduce((n, b) => n + (b.paidCents ?? 0), 0),
+    unverified: entries.filter((b) => b.paidCents == null && b.totalCents > 0).length
+  });
+  return {
+    facilities: Array.from(groups, ([name, entries]) => summarize(name, entries)),
+    totals: summarize('All facilities', bookings)
+  };
+}
+
 export function reportData(kind, start, end, state, cashier = {}) {
-  const inside = (d) => d >= start && d <= end;
-  const rows = state.bookings.filter((b) => inside(b.rawDate));
-  const receipts = state.receipts.filter((r) => inside(localDate(r.recorded)));
-  const ref = (id) => state.bookings.find((b) => b.id === id)?.reference || '';
+  const rows = bookingsInPeriod(state.bookings, { start, end }, kind === 'Archived balances');
+  // The receipt ledger keeps its own Manila payment dates, including archived bookings.
+  const receipts = state.receipts.filter((r) => inPeriod(localDate(r.recorded), start, end));
+  const byId = new Map(state.bookings.map((b) => [b.id, b]));
+  const ref = (id) => byId.get(id)?.reference || '';
   const employee = (id) => state.employees.find((e) => e.userId === id)?.name || 'Former staff';
   if (kind === 'Daily reconciliation') {
     const deposits = total(receipts.filter((r) => r.kind === 'Reservation'));
@@ -190,7 +224,7 @@ export function reportData(kind, start, end, state, cashier = {}) {
       ...receipts.map((r) => [
         timestamp(r.recorded),
         ref(r.booking),
-        r.facility,
+        byId.get(r.booking)?.facility || r.facility || 'Unspecified',
         employee(r.actor),
         r.kind,
         r.amount > 0 ? r.receipt || 'Missing' : '',
@@ -200,25 +234,15 @@ export function reportData(kind, start, end, state, cashier = {}) {
       ]),
       ['Net collections', '', '', '', '', '', '', '', total(receipts) / 100]
     ];
-  if (kind === 'Facilities')
+  if (kind === 'Facilities') {
+    const { facilities, totals } = facilitySummary(state.venues, rows);
+    const line = (g) => [g.name, g.count, g.cancelled, g.guests, g.paidCents / 100, g.unverified];
     return [
-      ['Facility', 'Events', 'Guests', 'Net collected (PHP)'],
-      ...[
-        ...new Set([
-          ...state.venues.map((v) => v.name),
-          ...rows.map((b) => b.facility),
-          ...receipts.map((r) => r.facility)
-        ])
-      ].map((f) => {
-        const at = rows.filter((b) => b.facility === f && b.status !== 'Cancelled');
-        return [
-          f || 'Unspecified',
-          at.length,
-          at.reduce((n, b) => n + (b.guests || 0), 0),
-          total(receipts.filter((r) => r.facility === f)) / 100
-        ];
-      })
+      ['Facility', 'Bookings', 'Cancelled', 'Guests', 'Recorded paid PHP', 'Unverified payments'],
+      ...facilities.map(line),
+      line(totals)
     ];
+  }
   if (kind === 'Equipment')
     return [
       ['Equipment', 'Bookings', 'Units assigned', 'Damaged now', 'Missing now'],
@@ -237,7 +261,7 @@ export function reportData(kind, start, end, state, cashier = {}) {
     kind === 'Cancelled'
       ? b.status === 'Cancelled'
       : ['Outstanding', 'Archived balances'].includes(kind)
-        ? Boolean(b.archived) === (kind === 'Archived balances') && unresolved(b)
+        ? unresolved(b)
         : true
   );
   const finance = state.role === 'admin' && kind !== 'Cancelled';
@@ -247,6 +271,8 @@ export function reportData(kind, start, end, state, cashier = {}) {
       'Date',
       'Time',
       'Facility',
+      'Event',
+      'Guests',
       'Customer',
       'Status',
       ...(finance ? ['Total PHP', 'Paid PHP', 'Due PHP'] : [])
@@ -255,7 +281,9 @@ export function reportData(kind, start, end, state, cashier = {}) {
       b.reference,
       b.rawDate,
       slot(b),
-      b.facility,
+      b.facility || 'Unspecified',
+      b.name || '',
+      b.guests ?? '',
       b.customer,
       b.status,
       ...(finance

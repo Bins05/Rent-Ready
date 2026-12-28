@@ -17,7 +17,9 @@ import {
   reserved,
   paymentState,
   period,
-  reportData
+  reportData,
+  bookingsInPeriod,
+  facilitySummary
 } from './operations.js';
 import { paymentAmounts, peso } from './payments.js';
 import { historyLines } from './history.js';
@@ -128,22 +130,13 @@ const normalizeCustomer = (customer) => ({
 function statusClass(status) {
   return status.toLowerCase();
 }
-const facilities = [
-  'Park Pavilion',
-  'Senior Citizen Park',
-  'Amphitheater',
-  'Boating Lagoon',
-  'Cardio Area',
-  'Pet Park',
-  'Heritage Park',
-  'New Kiddie Pool',
-  'Round Pool'
-];
+const countLabel = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's');
 const basics = ['Tables', 'Chairs'];
 function facilityOptions(selected) {
-  return facilities
-    .map((name) => `<option ${selected === name ? 'selected' : ''}>${name}</option>`)
-    .join('');
+  return choices(
+    state.venues.map((v) => v.name),
+    selected
+  );
 }
 function facilityField(selected) {
   return `<label class="field">Facility<select name="facility" required><option value="">Select a facility</option>${facilityOptions(selected)}</select></label>`;
@@ -188,20 +181,22 @@ function detailFields(booking) {
 function listView(type) {
   if (type === 'equipment') return equipmentList();
   const options = bookingStatuses;
-  const rows = state.bookings
-    .filter((b) => b.archived === archive)
+  const items = bookingsInPeriod(state.bookings, bookingRange(), archive);
+  const rows = items
     .map(
-      (i) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}">
+      (
+        i
+      ) => `<tr data-status="${i.status}" data-facility="${escapeHtml(i.facility)}" data-training="${Boolean(i.training)}">
  <td><strong>${escapeHtml(i.name)}${i.training ? ' · TEST' : ''}</strong>${i.hold ? `<small>Hold until ${timestamp(i.hold)}</small>` : ''}${i.reason ? `<small>${esc(i.reason)}</small>` : ''}<button class="facility-edit"  data-op="info" data-id="${i.id}">${esc(i.reference)}</button><small>${esc(i.contact)}</small><small>${escapeHtml(i.customer)}${i.customerId ? '' : ' · No linked customer'}</small>${receiptNumbers(i)}${i.remarks ? `<small class="remarks">${escapeHtml(i.remarks)}</small>` : ''}</td>
  <td><button class="facility-edit" ${archive ? 'disabled' : ''} data-facility-id="${i.id}" aria-label="Edit facility for ${escapeHtml(i.name)}">${escapeHtml(i.facility || 'Unspecified')}</button></td>
  <td>${i.date}<small>${slot(i)}</small></td><td>${paymentSummary(i, true)}${badge(i)}</td><td><select class="status status-editor ${statusClass(i.status)}" ${archive ? 'disabled' : ''} data-booking-status="${i.id}" aria-label="Status for ${escapeHtml(i.name)}">${options.map((option) => `<option value="${option.toLowerCase()}" ${option === i.status ? 'selected' : ''}>${option}</option>`).join('')}</select></td>
  <td><div class="ops">${archive ? action('archive', 'Restore', i.id) : action('edit', 'Edit', i.id)}${action('info', 'Details', i.id, 'ghost')}</div></td></tr>`
     )
     .join('');
-  return `<div class="page-intro"><div><h2>${archive ? 'Archived bookings' : 'Facility bookings'}</h2><p class="muted">${state.bookings.filter((b) => b.archived === archive).length} bookings · ${state.bookings.filter((b) => b.status === 'Pending').length} pending</p></div>
+  return `<div class="page-intro"><div><h2>${archive ? 'Archived bookings' : 'Facility bookings'}</h2><p class="muted" id="booking-count" aria-live="polite"></p></div>
  <div class="ops">${action('archive-list', archive ? 'Current bookings' : 'Archive')}<button class="btn btn-primary" data-action="new-booking">+ New booking</button></div></div>
- <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search reference, event, contact or OR…" aria-label="Search bookings">
- <select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
+ <div class="toolbar"><input class="search" id="table-search" type="search" placeholder="Search bookings or OR number" aria-label="Search bookings">
+ ${periodControls(eventPeriod)}<select class="btn btn-secondary" id="facility-filter" aria-label="Filter facility"><option value="">All facilities</option>${facilityOptions()}</select>
  <select class="btn btn-secondary" id="status-filter" aria-label="Filter status"><option value="">All statuses</option>${options.map((o) => '<option>' + o + '</option>').join('')}</select></div>
  <section class="panel table-wrap"><table><thead><tr><th>Event / Customer</th><th>Facility</th><th>Date</th><th>Payment status</th><th>Booking status</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table><div class="empty" id="no-results" ${rows ? 'hidden' : ''}>${rows ? 'No matching bookings.' : 'No bookings yet.'}</div></section>`;
 }
@@ -330,6 +325,18 @@ function bindCalendar() {
       })
   );
 }
+function captureBookingFilters() {
+  if (state.view !== 'bookings') return;
+  const filters = ['#table-search', '#facility-filter', '#status-filter'].map((id) => [
+    id,
+    $(id)?.value
+  ]);
+  return () => {
+    if (state.view !== 'bookings' || !$('#table-search')) return;
+    for (const [id, value] of filters) if (value !== undefined && $(id)) $(id).value = value;
+    $('#table-search').oninput();
+  };
+}
 function render() {
   if (['activity', 'admin'].includes(state.view) && !admin()) state.view = 'dashboard';
   const titles = {
@@ -424,6 +431,10 @@ function render() {
         }
         state.view = item.dataset.view;
         render();
+        if (item.dataset.venue && $('#facility-filter')) {
+          $('#facility-filter').value = item.dataset.venue;
+          $('#facility-filter').onchange();
+        }
         closeMenu();
         document.documentElement.scrollTop = 0;
       })
@@ -453,7 +464,9 @@ function render() {
   if (pay) pay.onchange = apply;
   if (venue) venue.onchange = apply;
   function apply() {
-    let matches = 0;
+    let matches = 0,
+      pending = 0,
+      tests = 0;
     document.querySelectorAll('tbody tr').forEach((row) => {
       row.hidden =
         !Array.from(row.cells)
@@ -472,12 +485,21 @@ function render() {
           pay.value !== 'All payments' &&
           row.querySelector('[data-payment-status]')?.textContent !== pay.value
         );
-      if (!row.hidden) matches++;
+      if (!row.hidden) {
+        matches++;
+        if (row.dataset.training === 'true') tests++;
+        else if (row.dataset.status === 'Pending') pending++;
+      }
     });
+    if ($('#booking-count'))
+      $('#booking-count').textContent =
+        `${countLabel(matches - tests, 'booking')} · ${pending} pending` +
+        (tests ? ` · ${tests} test` : '');
     paginate();
     if ($('#no-results')) $('#no-results').hidden = matches > 0;
   }
-  if (state.view !== 'reports') paginate();
+  if ($('#booking-count')) apply();
+  else if (state.view !== 'reports') paginate();
   if (search) search.oninput = apply;
   if (filter) filter.onchange = apply;
 }
@@ -776,6 +798,8 @@ function showAuth() {
   state.closures = [];
   state.venues = [];
   kind = 'Bookings';
+  eventPeriod = { mode: 'All dates', date: parkToday() };
+  cashPeriod = { mode: 'Month', date: parkToday() };
   archive = false;
   archivedContacts = false;
   dashboardList = 'upcoming';
@@ -862,7 +886,7 @@ function openBooking(booking) {
   const token = crypto.randomUUID();
   const editing = Boolean(booking);
   const current = booking?.facility;
-  const legacy = editing && !facilities.includes(current);
+  const legacy = editing && !venue(current);
   const customerOptions = state.customers
     .filter((c) => !c.archived || c.id === booking?.customerId)
     .map(
@@ -903,6 +927,7 @@ function openBooking(booking) {
         })
       );
       selectedDay = v.date;
+      if (eventPeriod.mode !== 'All dates') eventPeriod.date = v.date;
       calendarFacility = '';
       archive = false;
       return editing
@@ -1281,16 +1306,10 @@ document.addEventListener('change', async (event) => {
           { quick: status.value, reason }
         );
     if (error) throw error;
-    const filters = ['#table-search', '#facility-filter', '#status-filter'].map((id) => [
-      id,
-      $(id)?.value
-    ]);
+    const restoreFilters = captureBookingFilters();
     await loadCloudData();
     render();
-    if (status && state.view === 'bookings' && $('#table-search')) {
-      for (const [id, value] of filters) if (value !== undefined) $(id).value = value;
-      $('#table-search').oninput();
-    }
+    restoreFilters?.();
     showToast(editor ? 'Employee access updated' : 'Booking status updated');
   } catch (error) {
     control.value = original;
@@ -1793,38 +1812,50 @@ async function info(b) {
   }
 }
 
-let periodMode = 'Month',
-  reportDate = parkToday(),
+let eventPeriod = { mode: 'All dates', date: parkToday() },
+  cashPeriod = { mode: 'Month', date: parkToday() },
   kind = 'Bookings',
   viewMode = 'Month',
   inventoryDate = parkToday(),
   archive = false;
 const daily = () => kind === 'Daily reconciliation';
 let cashier = {};
+const bookingRange = () => period(eventPeriod.date, eventPeriod.mode);
+const ledgerReport = () =>
+  ['Daily reconciliation', 'Annual summary', 'Collections', 'Staff transactions'].includes(kind);
+const currentPeriod = () => (state.view === 'reports' && ledgerReport() ? cashPeriod : eventPeriod);
+const fixedPeriod = () => (daily() ? 'Day' : kind === 'Annual summary' ? 'Year' : '');
+function periodControls(scope) {
+  const fixed = scope === cashPeriod ? fixedPeriod() : '';
+  const mode = fixed || scope.mode;
+  return `<select class="btn btn-secondary" id="period" aria-label="Period" ${fixed ? 'disabled' : ''}>${choices(['All dates', 'Day', 'Week', 'Month', 'Year'], mode)}</select>${mode === 'All dates' ? '' : `<input class="search" aria-label="Reporting date" id="report-date" type="date" value="${scope.date}">`}`;
+}
 function report() {
-  const { start, end } = period(
-    reportDate,
-    daily() ? 'Day' : kind === 'Annual summary' ? 'Year' : periodMode
-  );
+  const scope = currentPeriod();
+  const { start, end } = period(scope.date, fixedPeriod() || scope.mode);
   if (kind === 'Annual summary')
     return {
-      title: kind + ' ' + reportDate.slice(0, 4),
-      rows: rollup(state, reportDate.slice(0, 4))
+      title: kind + ' ' + scope.date.slice(0, 4),
+      rows: rollup(state, scope.date.slice(0, 4))
     };
   const rows = reportData(kind, start, end, official(state), cashier);
   if (daily()) return { title: kind + ' ' + start, rows };
-  return { title: kind + ' ' + start + ' to ' + end, rows };
+  return { title: kind + ' · ' + (start ? start + ' to ' + end : 'All dates'), rows };
 }
 function reportsView() {
   const { rows, title } = report();
   return (
     pageIntro(
       'Park reports',
-      'Events use reservation dates. Collections use payment dates in Manila. Undated opening balances are excluded.',
+      ledgerReport()
+        ? 'Payments and refunds use Manila payment dates. Undated opening balances are excluded.'
+        : kind === 'Facilities'
+          ? 'Bookings and payments follow event dates here. Guest counts exclude cancellations. For payment dates, use Collections.'
+          : `${countLabel(rows.length - 1, kind === 'Equipment' ? 'item' : 'booking')} · Filtered by event date. Test bookings are excluded.`,
       action('print', 'Print') + action('pdf', 'PDF') + action('excel', 'Excel', '', 'primary')
     ) +
-    `<div class="toolbar"><select class="btn btn-secondary" id="report-kind" aria-label="Report">${choices(['Bookings', 'Cancelled', 'Equipment', ...(admin() ? ['Outstanding', 'Archived balances', 'Annual summary', 'Daily reconciliation', 'Collections', 'Facilities', 'Staff transactions'] : [])], kind)}</select><select class="btn btn-secondary" id="period" aria-label="Period" ${daily() || kind === 'Annual summary' ? 'disabled' : ''}>${choices(['Day', 'Week', 'Month', 'Year'], daily() ? 'Day' : kind === 'Annual summary' ? 'Year' : periodMode)}</select><input class="search" aria-label="Reporting date" id="report-date" type="date" value="${reportDate}"></div>
- ${daily() ? `<form id="reconcile" class="panel block"><h3>Compare with cashier totals</h3><p class="muted">Enter gross receipts before refunds and refunds issued. Use 0 if none. Differences show system minus cashier. Export to keep this comparison. Test transactions are excluded.</p><div class="ops">${amountField('gross', 'Cashier receipts', cashier.gross, true)}${amountField('refunds', 'Cashier refunds', cashier.refunds, true)}<button class="btn btn-primary">Compare</button>${state.overview.closed.includes(reportDate) ? '<strong>Closed</strong>' : rows.slice(-3).every((r) => r.at(-1) === 0) ? action('day-close', 'Close day') : ''}</div></form>` : ''}
+    `<div class="toolbar"><select class="btn btn-secondary" id="report-kind" aria-label="Report">${choices(['Bookings', 'Cancelled', 'Equipment', ...(admin() ? ['Outstanding', 'Archived balances', 'Annual summary', 'Daily reconciliation', 'Collections', 'Facilities', 'Staff transactions'] : [])], kind)}</select>${periodControls(currentPeriod())}</div>
+ ${daily() ? `<form id="reconcile" class="panel block"><h3>Compare with cashier totals</h3><p class="muted">Enter gross receipts before refunds and refunds issued. Use 0 if none. Differences show system minus cashier. Export to keep this comparison. Test transactions are excluded.</p><div class="ops">${amountField('gross', 'Cashier receipts', cashier.gross, true)}${amountField('refunds', 'Cashier refunds', cashier.refunds, true)}<button class="btn btn-primary">Compare</button>${state.overview.closed.includes(cashPeriod.date) ? '<strong>Closed</strong>' : rows.slice(-3).every((r) => r.at(-1) === 0) ? action('day-close', 'Close day') : ''}</div></form>` : ''}
  <div class="printable"><div class="report-title"><img width="100" src="/pasig.png" alt="Pasig"><h2>Maybunga Rainforest Park · ${title}</h2></div>
  ${grid(
    rows[0],
@@ -1841,46 +1872,58 @@ function reportsView() {
   );
 }
 function availability(date) {
-  return `<div class="availability">${facilities
+  return `<div class="availability">${state.venues
+    .map((v) => v.name)
     .filter((f) => !calendarFacility || calendarFacility === f)
     .map((f) => {
       const note = closing(f, date);
       const n = onDay(date).filter((b) => active(b) && b.facility === f).length;
-      return `<div><strong>${f}</strong><small>${note ? 'Closed · ' + esc(note.reason) : n ? n + ' reserved slot' + (n === 1 ? '' : 's') : 'Available'}</small></div>`;
+      return `<div><strong>${esc(f)}</strong><small>${note ? 'Closed · ' + esc(note.reason) : n ? n + ' reserved slot' + (n === 1 ? '' : 's') : 'Available'}</small></div>`;
     })
     .join('')}</div>`;
 }
 function venuePage() {
+  const rows = bookingsInPeriod(official(state).bookings, bookingRange());
+  const { facilities, totals } = facilitySummary(state.venues, rows);
   return (
     pageIntro(
       'Park facilities',
-      'Set the standard booking price, guest limit and reservation rules.',
+      `${countLabel(totals.count, 'booking')} · ${countLabel(totals.guests, 'guest')} · Guest counts exclude cancellations.`,
       admin() ? action('block', 'Block dates', '', 'primary') : ''
     ) +
+    `<div class="toolbar">${periodControls(eventPeriod)}</div>` +
     grid(
       [
         'Facility',
+        'Bookings',
+        'Guests',
         'Guest limit',
         'Standard price',
         'Use',
-        'Today',
         ...(admin() ? ['Actions'] : [])
       ],
-      state.venues.map((v) => [
-        esc(v.name),
-        v.capacity || 'Not set',
-        v.price == null ? 'Not set' : amount(v.price),
-        v.single_use
-          ? 'Exclusive'
-          : v.occupancy_limit
-            ? 'Shared · ' + v.occupancy_limit + ' total'
-            : 'Shared',
-        closing(v.name, parkToday())
-          ? 'Closed'
-          : onDay(parkToday()).filter((b) => active(b) && b.facility === v.name).length +
-            ' reservations',
-        ...(admin() ? [action('venue', 'Edit', v.name)] : [])
-      ])
+      facilities.map((g) => {
+        const v = venue(g.name);
+        const link =
+          g.count && v
+            ? `<button class="facility-edit" data-view="bookings" data-venue="${esc(g.name)}" aria-label="View ${countLabel(g.count, 'booking')} for ${esc(g.name)}">${g.count} →</button>`
+            : g.count;
+        return [
+          `<strong>${esc(g.name)}</strong>${closing(g.name, parkToday()) ? '<small>Closed today</small>' : ''}`,
+          link + (g.cancelled ? `<small>${g.cancelled} cancelled</small>` : ''),
+          g.guests,
+          v?.capacity || 'Not set',
+          v?.price == null ? 'Not set' : amount(v.price),
+          !v
+            ? 'Legacy'
+            : v.single_use
+              ? 'Exclusive'
+              : v.occupancy_limit
+                ? 'Shared · ' + v.occupancy_limit + ' total'
+                : 'Shared',
+          ...(admin() ? [v ? action('venue', 'Edit', v.name) : ''] : [])
+        ];
+      })
     ) +
     `<h2 class="subheading">Park closures</h2>${grid(
       ['Location', 'From', 'Through', 'Reason', ''],
@@ -2044,11 +2087,13 @@ document.addEventListener('click', async (event) => {
     if (
       op === 'day-close' &&
       confirm(
-        'Finalize ' + reportDate + '? This locks that day against further payments and refunds.'
+        'Finalize ' +
+          cashPeriod.date +
+          '? This locks that day against further payments and refunds.'
       )
     )
       await commit(
-        supabase.rpc('park_action', { cmd: 'close', p: { due: reportDate, ...cashier } })
+        supabase.rpc('park_action', { cmd: 'close', p: { due: cashPeriod.date, ...cashier } })
       );
     if (op === 'info') await info(b);
     if (op === 'edit') openBooking(b);
@@ -2149,10 +2194,10 @@ function bindOps() {
   }
   for (const [id, fn] of Object.entries({
     'report-kind': (v) => (kind = v),
-    period: (v) => (periodMode = v),
+    period: (v) => (currentPeriod().mode = v),
     'report-date': (v) => {
       cashier = {};
-      reportDate = v;
+      currentPeriod().date = v;
     },
     'inventory-day': (v) => (inventoryDate = v),
     'jump-date': (v) => (selectedDay = v)
@@ -2161,8 +2206,10 @@ function bindOps() {
     if (el)
       el.onchange = () => {
         if (el.value) {
+          const restoreFilters = captureBookingFilters();
           fn(el.value);
           render();
+          restoreFilters?.();
         }
       };
   }
