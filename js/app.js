@@ -1093,15 +1093,25 @@ function addEmployee() {
     'Create account',
     async (v) => {
       if (v.password !== v.repeat) throw Error('Passwords do not match.');
+      const username = v.username.toLowerCase();
       const { data, error } = await supabase.functions.invoke('invite-employee', {
-        body: { name: v.name, username: v.username.toLowerCase(), password: v.password }
+        body: { name: v.name, username, password: v.password }
       });
       if (error) {
         const detail = await error.context?.json?.().catch(() => null);
         throw Error(detail?.error || detail?.message || error.message);
       }
-      if (!data?.username) throw Error('Account creation could not be verified.');
-      return 'Employee account created for ' + data.username;
+      if (data?.username !== username) throw Error('Account creation could not be verified.');
+      const { data: employee, error: lookupError } = await supabase
+        .from('employees')
+        .select('active,role')
+        .eq('email', username + staffDomain)
+        .maybeSingle();
+      if (lookupError || !employee?.active || employee.role !== 'employee')
+        throw Error(
+          'Login created, but staff access could not be verified. Refresh Team members before trying again.'
+        );
+      return 'Employee account created for ' + username;
     }
   );
 }

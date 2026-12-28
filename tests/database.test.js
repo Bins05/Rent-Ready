@@ -53,6 +53,53 @@ create function auth.uid() returns uuid language sql as $$
     assert.ok(privateTables.rows.length > 0);
     for (const table of privateTables.rows) assert.ok(table.relrowsecurity, table.relname);
   });
+  await t.test(
+    'staff provisioning supports delayed app metadata and preserves restricted accounts',
+    async () => {
+      await db.exec('begin');
+      try {
+        const id = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+        await db.query(
+          `insert into auth.users(id,email,raw_user_meta_data)
+        values($1,'tester@staff.rave.invalid','{"full_name":"Test Employee","mrp_staff":true}')`,
+          [id]
+        );
+        const staff = async () =>
+          (
+            await db.query(
+              `select full_name,role,active,access_list from public.employees where user_id=$1`,
+              [id]
+            )
+          ).rows;
+        assert.deepEqual(await staff(), []);
+        const assign = () =>
+          db.query(`update auth.users set raw_app_meta_data='{"mrp_staff":true}' where id=$1`, [
+            id
+          ]);
+        await assign();
+        assert.deepEqual(await staff(), [
+          {
+            full_name: 'Test Employee',
+            role: 'employee',
+            active: true,
+            access_list: ['booking', 'payment', 'customer', 'inventory']
+          }
+        ]);
+        await db.query(
+          "update public.employees set active=false,access_list='{}' where user_id=$1",
+          [id]
+        );
+        await assign();
+        await db.query("update auth.users set raw_app_meta_data='{}' where id=$1", [id]);
+        await assign();
+        assert.deepEqual(await staff(), [
+          { full_name: 'Test Employee', role: 'employee', active: false, access_list: [] }
+        ]);
+      } finally {
+        await db.exec('rollback');
+      }
+    }
+  );
   await t.test('only staff APIs can record payments and manage accounts', async () => {
     const permissions = await db.query(`select
     has_function_privilege('anon','public.save_park_booking(jsonb)','execute') as public_booking,
