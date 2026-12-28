@@ -11,12 +11,19 @@ declare
  b uuid; c uuid; i uuid; rid uuid; k uuid; q jsonb; p jsonb; r jsonb;
  retired text; d date:=mrp_private.today(); sid uuid:=gen_random_uuid(); second_sid uuid:=gen_random_uuid();
 begin
+ -- A second row exposes unscoped sync updates even without Supabase's safe-update check.
+ insert into public.park_signal(id,tick) values(2,0);
  insert into auth.sessions(id,user_id) values(sid,a),(second_sid,e);
  perform set_config('request.jwt.claim.sub',a::text,true);
  set local role authenticated;
  if public.park_overview() ? 'departments' then raise exception 'Department list still present';end if;
  begin perform public.park_action('department','{"department":"Visitors","rights":[]}'); raise exception 'Old department command still active';
  exception when others then if sqlerrm <> 'Unknown operation.' then raise;end if;end;
+ perform public.park_action('access',jsonb_build_object('id',e,'rights',array['booking'],'due',''));
+ if (select access_list from public.employees where user_id=e) is distinct from array['booking']
+    or exists(select from public.employees where user_id=e and valid_through is not null)
+ then raise exception 'Booking-only permissions did not save';end if;
+ if (select tick from public.park_signal where id=2)<>0 then raise exception 'Permission save changed an unrelated sync row';end if;
  perform public.park_action('access',jsonb_build_object('id',e,'rights','[]'::jsonb));
  perform set_config('request.jwt.claim.sub',e::text,true);
  if not public.park_member() or public.park_overview()->'rights'<>'[]' then raise exception 'view only';end if;
@@ -73,6 +80,7 @@ begin
  perform public.park_disconnect(second_sid);
  if exists(select from public.park_sessions() ses where ses.sid=second_sid) then raise exception 'revocation';end if;
  reset role;
+ if (select tick from public.park_signal where id=2)<>0 then raise exception 'Unrelated sync row changed';end if;
  insert into auth.mfa_factors(user_id,status,factor_type) values(a,'verified','totp');
  if public.park_member() then raise exception 'mfa';end if;
  perform set_config('request.jwt.claims',jsonb_build_object('session_id',sid,'aal','aal2')::text,true);
