@@ -1,3 +1,4 @@
+import { bookingMail } from './booking-email.js';
 import { dashboard } from './dashboard.js';
 import { createWorkflows } from './workflows.js';
 import { official, rollup, checkPassword, timeline } from './park.js';
@@ -1145,6 +1146,7 @@ function settings() {
  <div class="setting"><div><strong>Display name</strong><small>${escapeHtml(state.user.user_metadata?.full_name || 'Set your name')}</small></div><button class="btn btn-secondary" id="rename">Edit name</button></div>
  <div class="setting"><div><strong>${escapeHtml(accountLabel(state.user.email))}</strong><small>${state.role === 'admin' ? 'Administrator' : 'Employee'}</small></div></div>
  <div class="setting"><div><strong>Password</strong><small>Keep your sign-in details private.</small></div><button class="btn btn-primary" id="password">Set password</button></div>
+ ${admin() ? '<div class="setting"><div><strong>Booking emails</strong><small>Send PDF reservation slips from the park’s Gmail account.</small></div>' + action('mail-settings', 'Manage Gmail') + '</div>' : ''}
  ${wf.settings()}<label class="setting"><span><strong>Sign out after inactivity</strong><small>We’ll warn you one minute before signing out.</small></span><select class="btn btn-secondary" id="idle-minutes">${timeouts.map((n) => `<option value="${n}" ${n === minutesFor(state.user) ? 'selected' : ''}>${n} minutes</option>`).join('')}</select></label>
  <label class="setting switch"><div><strong>Dark mode</strong><small>Use a dark background on this account.</small></div><input id="dark-mode" type="checkbox" role="switch" aria-label="Dark mode" ${state.user.user_metadata?.dark_mode === true ? 'checked' : ''}><span aria-hidden="true"></span></label></section>`;
 }
@@ -1774,6 +1776,16 @@ function historyDetails(before, after) {
   if (!lines.length) return '—';
   return `<span class="history-changes">${lines.map((line) => `<span>${esc(line)}</span>`).join('')}</span>`;
 }
+const mail = bookingMail({
+  supabase,
+  url: supabaseUrl,
+  publicKey: supabaseKey,
+  preview,
+  action,
+  toast: showToast,
+  canBook: () => wf.can('booking'),
+  session: () => state.user?.id
+});
 async function info(b) {
   const user = state.user;
   const data = await runOp(supabase.rpc('booking_history', { bid: b.id }));
@@ -1798,6 +1810,7 @@ async function info(b) {
      .join('') || '<p>No transactions recorded</p>'
  }<small>Reservation details only. Keep the official cashier receipt as proof of payment.</small>
  <div class="signatures"><span>Customer signature</span><span>Authorized staff</span></div></div>
+ ${!b.training && !b.archived ? '<section class="block" aria-live="polite" data-mail-status>Checking booking email…</section>' : ''}
  ${wf.bookingTools(b)}<div class="ops">${action('print', 'Print slip / Save PDF')}${payActions(b)}
  ${wf.can('booking') && !b.archived ? action('edit', 'Edit', b.id) : ''}
  ${wf.can('inventory') && gear && !b.returned && !b.archived ? action('return', 'Mark returned', b.id) : ''}
@@ -1805,6 +1818,7 @@ async function info(b) {
  ${b.archived && admin() && !ledger(b.id).length ? deleteButton('booking', b) : ''}</div>
  <p>${esc(b.remarks)}</p><h3>Booking history</h3>${data.map((h) => `<p>${timestamp(h.moment)} · ${esc(h.staff_name || 'System')} · ${esc(h.operation)}<small>${historyDetails(h.old_value, h.new_value)}</small></p>`).join('') || '<p>Predates activity tracking</p>'}`
   );
+  void mail.details(b.id);
   const code = $('[data-qr]');
   if (code) {
     $('.slip').prepend(code);
@@ -2057,6 +2071,7 @@ document.addEventListener('click', async (event) => {
   const b = getBooking(id);
   button.disabled = true;
   try {
+    if (op.startsWith('mail-')) return await mail.handle(op, id);
     if (op === 'dashboard-list') {
       dashboardList = id;
       render();

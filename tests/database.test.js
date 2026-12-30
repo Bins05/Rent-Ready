@@ -125,4 +125,10 @@ create function auth.uid() returns uuid language sql as $$
       readFileSync(new URL('../supabase/tests/management.sql', import.meta.url), 'utf8')
     );
   });
+
+  await t.test('Gmail opt-in, authorization and current booking slips', async () => {
+    await db.exec(
+      readFileSync(new URL('../supabase/tests/booking_email.sql', import.meta.url), 'utf8')
+    );
+  });
 });

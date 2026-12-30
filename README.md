@@ -18,6 +18,16 @@
 - **Admin panel** manages staff usernames, roles, access, and password resets for active username accounts. Deactivate an employee to remove park access while retaining their history. Real email accounts use email recovery.
 - **Activity logs** shows changes to administrators. Staff can view the history of a specific booking in its details. Archived bookings can be restored.
 
+## Optional Gmail booking slips
+
+Sending starts off. Apply the booking email migration, then open **Settings → Booking emails → Manage Gmail** as an administrator. Enter the dedicated Gmail address, prepare the setup script and copy it into a new private Google Apps Script project owned by that account. Save, select **setup** and run it once. Review the Google permissions, then check the connection in MRP. The setup code is single-use and expires after 15 minutes. Keep the generated script private. Never put passwords or the generated code in Git, chat or a shared document.
+
+The script runs every five minutes as the Gmail account that installed it. It checks the available recipient quota and processes up to eight slips per run. The worker key stays in Google user properties. Supabase stores its hash and a private queue. Connecting does not backfill existing bookings. New customer-facing changes to active records, including payments, reschedules and cancellations, queue a current PDF slip. Updates awaiting pickup merge into one message per booking. Training entries, archived records and customers without a valid email are skipped. If the address changes before pickup, review the new address and use **Bookings → Details → Email slip**.
+
+Check **Bookings → Details** for the latest email status. **Sent** means the send call succeeded. Inbox delivery is unverified. PDF preparation retries up to three attempts. For **Failed** or **Check Gmail**, check the sending account before using **Resend slip**. A slip includes recorded payment references and the remaining balance when known. The cashier’s official receipt remains the proof of payment.
+
+**Disconnect** revokes the worker and clears unsent jobs. A send already in progress can still complete. Remove the time trigger from Google Apps Script if retiring the account. To reconnect, use a fresh private script project.
+
 ## Development
 
 Use Node.js and npm. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for a development project. Keep service credentials out of browser code and version control.
