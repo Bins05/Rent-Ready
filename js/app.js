@@ -311,7 +311,7 @@ function calendarView() {
         .join(', ');
       return `<button class="day${holiday ? ' holiday' : ''}" data-day="${date}" aria-label="${esc(dayLabel)}" ${tooltip ? `title="${esc(tooltip)}"` : ''} aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
  <span class="day-num">${Number(date.slice(-2))}</span>
- ${holiday ? `<span class="holiday-name">${esc(holiday.shortName || holiday.name)}</span>` : ''}
+ ${holiday ? `<span class="holiday-name"><span class="holiday-full">${esc(holiday.shortName || holiday.name)}</span><span class="holiday-compact">Holiday</span></span>` : ''}
  ${closed ? `<span class="blocked ${closed.toLowerCase()}">${closed}</span>` : ''}
  ${rows
    .slice(0, 2)

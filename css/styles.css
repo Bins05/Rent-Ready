@@ -11,6 +11,7 @@
   --gold-bg: #fff5df;
   --danger: #b94b49;
   --holiday: #b51b36;
+  --holiday-marker: #cc1c37;
   --holiday-bg: #ffe4e8;
   --shadow-soft: 0 12px 34px rgba(23, 33, 27, 0.06);
   font-family: 'DM Sans', system-ui, sans-serif;
@@ -1336,6 +1337,7 @@ td,
   padding: 12px 0;
 }
 .day {
+  appearance: none;
   display: block;
   align-content: start;
   text-align: left;
@@ -1372,10 +1374,9 @@ td,
   background: #2058d6;
   color: white;
 }
-.day.holiday .day-num,
-.holiday-info {
-  background: var(--holiday-bg);
-  color: var(--holiday);
+.day.holiday .day-num {
+  background: var(--holiday-marker);
+  color: white;
 }
 .day.holiday[aria-current='date'] .day-num {
   outline: 2px solid var(--brand);
@@ -1396,7 +1397,12 @@ td,
   text-overflow: ellipsis;
   margin: 2px 0 4px;
 }
+.holiday-compact {
+  display: none;
+}
 .holiday-info {
+  background: var(--holiday-bg);
+  color: var(--holiday);
   padding: 10px 12px;
   border-radius: 8px;
   margin-bottom: 14px;
@@ -1409,8 +1415,7 @@ td,
 .key .holiday-key i {
   width: 13px;
   height: 13px;
-  background: var(--holiday-bg);
-  border: 2px solid currentColor;
+  background: var(--holiday-marker);
 }
 .day-event,
 .day small {
@@ -1525,8 +1530,17 @@ td,
     padding: 0 1px;
   }
   .day-event span,
-  .holiday-name {
+  .holiday-full {
     display: none;
+  }
+  .holiday-name {
+    display: block;
+    flex-basis: 100%;
+    font-size: clamp(9px, 2.5vw, 11px);
+    margin: 3px 0;
+  }
+  .holiday-compact {
+    display: inline;
   }
   .day small {
     font-size: 10px;

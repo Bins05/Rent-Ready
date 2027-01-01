@@ -17,7 +17,7 @@ The SQL script rolls back its fixtures. It checks duplicate submissions, schedul
 ## Staging checks
 
 1. Sign in as an administrator and an employee in separate sessions. Check that only the administrator sees staff controls, activity logs, and financial reports.
-2. Create a booking with a customer, equipment, deposit, and OR number. Check its reference and balance in both sessions. Compare month, week, and day views on mobile and desktop.
+2. Create a booking with a customer, equipment, deposit, and OR number. Check its reference and balance in both sessions. Compare month, week, and day views on mobile and desktop. On a phone, navigate from December to January in both themes. Check that January 1 keeps its solid red circle and Holiday label when selected. Tap it to verify New Year’s Day and check that availability still follows the park’s closure schedule.
 3. Try an overlapping reservation at an exclusive facility. Reschedule to an open slot. Confirm the other session updates and a stale edit cannot overwrite the change.
 4. Record a second payment and an administrator refund. Verify the ledger, outstanding balance, staff totals, print preview, PDF, and Excel exports.
 5. Return equipment and check availability. Complete or cancel the booking, archive it, and restore it.

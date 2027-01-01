@@ -35,6 +35,20 @@ test('calendar marks proclaimed national dates and Pasig Day in 2027', () => {
   assert.equal(holidayOn('2027-03-27').type, 'Special non-working day');
 });
 
+test('January 1 remains a holiday when navigating across the year boundary', () => {
+  for (const year of [2026, 2027, 2028]) {
+    const january = monthDays(year - 1 + '-12-31', 1);
+    const [first, second] = january.cells.filter(Boolean);
+    assert.equal(first, year + '-01-01');
+    assert.deepEqual(holidayOn(first), {
+      name: 'New Year’s Day',
+      scope: 'Philippines',
+      type: 'Regular holiday'
+    });
+    assert.equal(holidayOn(second), undefined);
+  }
+});
+
 test('July 2 is a recurring local holiday under RA 12062', () => {
   for (const year of [2025, 2026, 2027, 2028]) {
     assert.deepEqual(holidayOn(year + '-07-02'), {
