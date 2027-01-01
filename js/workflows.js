@@ -1,3 +1,4 @@
+import { closureFor } from './closures.js';
 import { escapeHtml as esc } from './inputs.js';
 import { parkToday } from './month.js';
 import { timestamp, slot } from './operations.js';
@@ -371,6 +372,9 @@ export function createWorkflows({
         const b = event(dragging);
         const date = cell.dataset.day;
         if (!b || b.rawDate === date || !can('booking')) return;
+        const closure = closureFor(state.closures, date, b.facility);
+        if (closure)
+          return showToast((closure.facility || 'Entire park') + ' closed · ' + closure.reason);
         if (!confirm('Move ' + b.name + ' to ' + date + ' at ' + slot(b) + '?')) return;
         try {
           await runOp(changeBooking(b, { moveTo: date }));

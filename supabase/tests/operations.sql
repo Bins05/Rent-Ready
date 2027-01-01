@@ -92,4 +92,46 @@ do $$ declare a uuid;e uuid;b uuid;i uuid;p jsonb; v bigint; c uuid; other uuid;
  perform set_config('request.jwt.claim.sub',e::text,true);
  if public.park_member() or exists(select from public.bookings) then raise exception 'access remained';end if;
 end $$;
+
+-- A manual closure is shared, admin-controlled and enforced on both inserts and moves.
+do $$
+declare
+  closure_id uuid;
+  booking_id uuid;
+  rev bigint;
+  payload jsonb := jsonb_build_object('remarks','','name','Pool session','customer','Calendar test',
+    'facility','Round Pool','date','2097-03-11','start','09:00','end','10:00','guests',1,
+    'token',gen_random_uuid(),'status','pending','gear','{}'::jsonb,'total',10000,'reservation',0,'paid',0,'method','Cash','receipt','');
+begin
+  perform set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',true);
+  insert into public.closures(facility,starts,ends,reason)
+    values('Round Pool','2097-03-10','2097-03-11','Maintenance') returning id into closure_id;
+  perform public.staff_state('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
+  perform set_config('request.jwt.claim.sub','bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',true);
+  if not exists(select from public.closures where id=closure_id) then raise exception 'Missing shared closure';end if;
+  delete from public.closures where id=closure_id;
+  if found then raise exception 'Employee removed a closure';end if;
+  begin
+    insert into public.closures(starts,ends,reason) values('2097-03-15','2097-03-15','Test');
+    raise exception 'Employee created a closure';
+  exception when insufficient_privilege then null;end;
+  begin
+    perform public.save_park_booking(payload);
+    raise exception 'Booking allowed on final closed day';
+  exception when others then if sqlerrm not like 'This facility is closed%' then raise;end if;end;
+  perform public.save_park_booking(payload||jsonb_build_object('facility','Park Pavilion','token',gen_random_uuid()));
+  booking_id:=public.save_park_booking(payload||jsonb_build_object('date','2097-03-12','token',gen_random_uuid()));
+  select revision into strict rev from public.bookings where id=booking_id;
+  begin
+    perform public.save_park_booking(jsonb_build_object('id',booking_id,'revision',rev,'moveTo','2097-03-10'));
+    raise exception 'Move allowed on first closed day';
+  exception when others then if sqlerrm not like 'This facility is closed%' then raise;end if;end;
+  perform set_config('request.jwt.claim.sub','aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',true);
+  begin
+    insert into public.closures(starts,ends,reason) values('2097-03-12','2097-03-12','Test');
+    raise exception 'Park closed over active booking';
+  exception when others then if sqlerrm not like 'Reschedule or cancel%' then raise;end if;end;
+  delete from public.closures where id=closure_id;
+  perform public.save_park_booking(payload);
+end $$;
 rollback;

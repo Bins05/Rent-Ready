@@ -24,6 +24,7 @@ import {
 } from './operations.js';
 import { paymentAmounts, peso } from './payments.js';
 import { historyLines } from './history.js';
+import { bookingClosure, closureFor, closureLabel, closuresOn } from './closures.js';
 import { holidayOn } from './holidays.js';
 import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
@@ -250,6 +251,26 @@ function customerHistory(c) {
 
 let selectedDay = parkToday();
 let calendarFacility = '';
+function closureRange(c) {
+  return c.starts === c.ends
+    ? formatDate(c.starts)
+    : formatDate(c.starts) + ' – ' + formatDate(c.ends);
+}
+function dayClosures() {
+  const rows = closuresOn(state.closures, selectedDay, calendarFacility);
+  const notices = rows
+    .map(
+      (c) => `<div class="closure-info">
+    <strong>${esc(c.facility || 'Entire park')} closed</strong>
+    <span>${esc(c.reason)}</span>
+    ${c.starts !== c.ends ? `<small>${closureRange(c)}</small>` : ''}
+    ${admin() ? action('unblock', c.starts === c.ends ? 'Reopen' : 'Reopen date range', c.id) : ''}
+  </div>`
+    )
+    .join('');
+  const canBlock = admin() && closureLabel(rows, state.venues, calendarFacility) !== 'Closed';
+  return notices + (canBlock ? action('block', 'Block date', selectedDay) : '');
+}
 function calendarView() {
   const { prefix, label, cells } = monthDays(selectedDay);
   const today = parkToday();
@@ -274,24 +295,24 @@ function calendarView() {
       const rows = events.filter((b) => b.rawDate === date);
       const holiday = holidayOn(date);
       const detail = holiday ? `${holiday.name} · ${holiday.scope} · ${holiday.type}` : '';
-      const closed = state.closures.some(
-        (c) =>
-          (!calendarFacility || !c.facility || c.facility === calendarFacility) &&
-          date >= c.starts &&
-          date <= c.ends
-      );
+      const closures = closuresOn(state.closures, date, calendarFacility);
+      const closed = closureLabel(closures, state.venues, calendarFacility);
+      const closureDetail = closures
+        .map((c) => (c.facility || 'Entire park') + ' closed · ' + c.reason)
+        .join(', ');
+      const tooltip = [detail, closureDetail].filter(Boolean).join(' · ');
       const dayLabel = [
         formatLongDate(date),
         detail,
-        closed && 'Closure',
+        closureDetail,
         countLabel(rows.length, 'booking')
       ]
         .filter(Boolean)
         .join(', ');
-      return `<button class="day${holiday ? ' holiday' : ''}" data-day="${date}" aria-label="${esc(dayLabel)}" ${holiday ? `title="${esc(detail)}"` : ''} aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
+      return `<button class="day${holiday ? ' holiday' : ''}" data-day="${date}" aria-label="${esc(dayLabel)}" ${tooltip ? `title="${esc(tooltip)}"` : ''} aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
  <span class="day-num">${Number(date.slice(-2))}</span>
  ${holiday ? `<span class="holiday-name">${esc(holiday.shortName || holiday.name)}</span>` : ''}
- ${closed ? '<span class="blocked">Closed*</span>' : ''}
+ ${closed ? `<span class="blocked ${closed.toLowerCase()}">${closed}</span>` : ''}
  ${rows
    .slice(0, 2)
    .map(
@@ -309,6 +330,7 @@ function calendarView() {
  <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}<span class="holiday-key"><i></i>Holiday</span></div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}${timeline(state.venues, state.bookings, state.closures, selectedDay, calendarFacility)}</div></section>
  <section class="panel day-list"  aria-live="polite"><h3 class="${selectedHoliday ? 'holiday-date' : ''}">${formatLongDate(selectedDay)}</h3>
  ${selectedHoliday ? `<div class="holiday-info"><strong>${esc(selectedHoliday.name)}</strong><small>${esc(selectedHoliday.scope)} · ${esc(selectedHoliday.type)}</small></div>` : ''}
+ ${dayClosures()}
  ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${slot(b)} · ${escapeHtml(b.name)}</h4>${action('info', b.reference, b.id, 'ghost')}<p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
  <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
 }
@@ -1545,10 +1567,7 @@ const getBooking = (id) => state.bookings.find((b) => b.id === id);
 const ledger = (id) => state.receipts.filter((r) => r.booking === id);
 
 const onDay = (date) => state.bookings.filter((b) => b.rawDate === date && !b.archived);
-const closing = (name, date) =>
-  state.closures.find(
-    (c) => (!c.facility || c.facility === name) && date >= c.starts && date <= c.ends
-  );
+const closing = (name, date) => closureFor(state.closures, date, name);
 const venue = (name) => state.venues.find((v) => v.name === name);
 const isHeld = (name, date, start, end, id) =>
   venue(name)?.single_use &&
@@ -1638,12 +1657,31 @@ function bindSchedule(form, b) {
       end = f.end.value === '00:00' ? '24:00' : f.end.value,
       name = f.facility.value;
     const v = venue(name);
-    const blocked = closing(name, date);
+    const conflict =
+      ['pending', 'confirmed'].includes(f.status.value) &&
+      bookingClosure(
+        state.closures,
+        date,
+        name || b?.facility,
+        f.occurrences?.value,
+        f.interval?.value
+      );
+    const blocked = conflict
+      ? (conflict.closure.facility || 'Entire park') +
+        ' closed on ' +
+        formatDate(conflict.date) +
+        ' · ' +
+        conflict.closure.reason
+      : '';
+    f.date.setCustomValidity(blocked);
     const left = sharedRemaining(onDay(date), v, start, end, b?.id);
     const moving =
       b && (b.rawDate !== date || b.start !== start || b.end !== end || b.facility !== name);
     const warn =
-      f.status.value === 'completed' && (moving || b?.status !== 'Completed') && tooEarly(date, end)
+      blocked ||
+      (f.status.value === 'completed' &&
+      (moving || b?.status !== 'Completed') &&
+      tooEarly(date, end)
         ? 'Complete after the scheduled end in Manila.'
         : end && start >= end
           ? 'End time must be after start time.'
@@ -1651,13 +1689,11 @@ function bindSchedule(form, b) {
             ? ''
             : left !== null && (!f.guests.value || Number(f.guests.value) > left)
               ? 'Check the guest count against shared space.'
-              : blocked
-                ? 'Closed · ' + blocked.reason
-                : isHeld(name, date, start, end, b?.id)
-                  ? 'Already reserved for these hours.'
-                  : v?.capacity && Number(f.guests.value) > v.capacity
-                    ? 'Guest count exceeds capacity.'
-                    : '';
+              : isHeld(name, date, start, end, b?.id)
+                ? 'Already reserved for these hours.'
+                : v?.capacity && Number(f.guests.value) > v.capacity
+                  ? 'Guest count exceeds capacity.'
+                  : '');
     const note = form.querySelector('.slot-note');
     note.textContent = [
       warn,
@@ -2005,27 +2041,63 @@ function editVenue(name) {
     }
   );
 }
-function blockDates() {
+function blockDates(day, facility) {
   dialog(
-    'Block dates',
-    `<label class="field">Location<select name="facility"><option value="">Entire park</option>${facilityOptions()}</select></label>` +
-      field('From', 'starts', 'date', parkToday(), 'required') +
-      field('Through', 'ends', 'date', parkToday(), 'required') +
-      field('Reason', 'reason', 'text', '', 'required'),
-    'Block dates',
+    'Block bookings',
+    `<label class="field">Location<select name="facility"><option value="">Entire park</option>${facilityOptions(facility)}</select></label>` +
+      field('From', 'starts', 'date', day, 'required') +
+      field('Through', 'ends', 'date', day, 'required') +
+      field(
+        'Reason (optional)',
+        'reason',
+        'text',
+        '',
+        'maxlength="200" placeholder="e.g. Maintenance"'
+      ) +
+      '<small>Both dates are included. Reschedule or cancel any pending or confirmed bookings first.</small>',
+    'Block bookings',
     async (v) => {
       if (v.ends < v.starts) throw Error('Choose an end date on or after the start date.');
+      const duplicate = state.closures.find(
+        (c) =>
+          (!c.facility || c.facility === v.facility) && v.starts <= c.ends && v.ends >= c.starts
+      );
+      if (duplicate)
+        throw Error(
+          `${duplicate.facility || 'Entire park'} already blocked for ${closureRange(duplicate)}. Choose non-overlapping dates.`
+        );
+      const conflict = state.bookings.find(
+        (b) =>
+          active(b) &&
+          (!v.facility || b.facility === v.facility) &&
+          b.rawDate >= v.starts &&
+          b.rawDate <= v.ends
+      );
+      if (conflict)
+        throw Error(
+          `Reschedule or cancel ${conflict.reference} at ${conflict.facility} on ${formatDate(conflict.rawDate)} first.`
+        );
       await runOp(
         supabase.from('closures').insert({
           starts: v.starts,
           ends: v.ends,
-          reason: v.reason,
+          reason: v.reason || 'No bookings accepted',
           facility: v.facility || null
         })
       );
-      return 'Closure scheduled';
+      if (state.view === 'calendar') {
+        selectedDay = v.starts;
+        if (calendarFacility && calendarFacility !== v.facility) calendarFacility = '';
+      }
+      return 'Bookings blocked';
     }
   );
+  const { starts, ends } = $('#app-dialog form').elements;
+  ends.min = day;
+  starts.onchange = () => {
+    if (ends.value === ends.min || ends.value < starts.value) ends.value = starts.value;
+    ends.min = starts.value;
+  };
 }
 function activityPage() {
   return (
@@ -2153,15 +2225,23 @@ document.addEventListener('click', async (event) => {
       await downloadReport(op, title, rows);
     }
     if (op === 'venue') editVenue(id);
-    if (op === 'block') blockDates();
+    if (op === 'block' && admin()) blockDates(id || parkToday(), id ? calendarFacility : '');
     if (op === 'reset') resetStaff(id);
     if (op === 'access') {
       const target = state.employees.find((e) => e.userId === id);
       if (window.confirm((target.active ? 'Deactivate ' : 'Activate ') + target.name + '?'))
         await commit(supabase.rpc('staff_state', { target: id, enabled: !target.active }));
     }
-    if (op === 'unblock' && window.confirm('Remove this closure?'))
-      await commit(supabase.from('closures').delete().eq('id', id));
+    if (op === 'unblock' && admin()) {
+      const c = state.closures.find((item) => item.id === id);
+      if (
+        c &&
+        window.confirm(
+          `Remove the booking block for ${c.facility || 'the entire park'} on ${closureRange(c)}? Other blocks will remain in effect.`
+        )
+      )
+        await commit(supabase.from('closures').delete().eq('id', id).select('id').single());
+    }
     if (
       op === 'archive' &&
       !b.archived &&

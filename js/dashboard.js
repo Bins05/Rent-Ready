@@ -1,3 +1,4 @@
+import { closureFor } from './closures.js';
 import { escapeHtml as esc } from './inputs.js';
 import {
   active,
@@ -35,9 +36,7 @@ export function dashboardSummary(state, today) {
   const free = state.venues.filter(
     (v) =>
       !state.bookings.some((b) => active(b) && b.rawDate === today && b.facility === v.name) &&
-      !state.closures.some(
-        (c) => (!c.facility || c.facility === v.name) && today >= c.starts && today <= c.ends
-      )
+      !closureFor(state.closures, today, v.name)
   );
   const balances = linkedBookings(current, data.customers)
     .filter(unresolved)

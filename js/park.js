@@ -1,3 +1,4 @@
+import { closureFor } from './closures.js';
 import { active, localDate, slot } from './operations.js';
 import { escapeHtml as esc } from './inputs.js';
 
@@ -13,9 +14,7 @@ export function timeline(venues, bookings, closures, day, filter) {
   return `<div class="time-chart"><div class="axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>${venues
     .filter((v) => !filter || v.name === filter)
     .map((v) => {
-      const closed = closures.find(
-        (c) => (!c.facility || c.facility === v.name) && day >= c.starts && day <= c.ends
-      );
+      const closed = closureFor(closures, day, v.name);
       const rows = bookings.filter((b) => active(b) && b.rawDate === day && b.facility === v.name);
       const x = (t) => (parseInt(t) * 60 + Number(t.slice(3, 5))) / 6;
       return `<div><strong>${esc(v.name)}</strong><small>${closed ? 'Closed · ' + esc(closed.reason) : rows.length ? rows.map(slot).join(' · ') + (v.single_use ? '' : ' · Shared') : 'Open'}</small>

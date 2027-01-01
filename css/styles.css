@@ -1908,8 +1908,47 @@ main .btn:disabled {
   margin-left: auto;
 }
 .blocked {
-  color: var(--danger);
   font-size: 11px;
+  line-height: 1.6;
+  font-weight: 750;
+  text-align: center;
+  border-radius: 4px;
+  background: var(--holiday-bg);
+  color: var(--holiday);
+}
+.blocked.partial {
+  background: #fff1c9;
+  color: #754400;
+}
+.dark .blocked.partial {
+  background: #493617;
+  color: #ffd483;
+}
+@media (max-width: 680px) {
+  .blocked {
+    flex-basis: 100%;
+    font-size: clamp(9px, 2.6vw, 11px);
+  }
+}
+.closure-info {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-left: 3px solid var(--holiday);
+  border-radius: 6px;
+  background: var(--canvas);
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+.closure-info strong {
+  color: var(--holiday);
+}
+.closure-info .btn {
+  margin-top: 6px;
+}
+.day-list [data-op='block'] {
+  width: 100%;
+  margin-bottom: 12px;
 }
 .staff-ops .ops {
   margin-top: 8px;
@@ -1980,13 +2019,6 @@ main .btn:disabled {
   }
   .inventory li strong {
     flex-basis: 100%;
-  }
-  .blocked {
-    font-size: 0;
-  }
-  .blocked:before {
-    content: '×';
-    font-size: 13px;
   }
   .staff-ops .ops {
     flex-wrap: wrap;
