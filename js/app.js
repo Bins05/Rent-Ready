@@ -24,6 +24,7 @@ import {
 } from './operations.js';
 import { paymentAmounts, peso } from './payments.js';
 import { historyLines } from './history.js';
+import { holidayOn } from './holidays.js';
 import { monthDays, parkToday } from './month.js';
 import { createClient } from '@supabase/supabase-js';
 
@@ -266,12 +267,31 @@ function calendarView() {
       (!calendarFacility || b.facility === calendarFacility)
   );
   const selected = events.filter((b) => b.rawDate === selectedDay);
+  const selectedHoliday = holidayOn(selectedDay);
   const days = dates
     .map((date) => {
       if (!date) return '<span class="blank-day" aria-hidden="true"></span>';
       const rows = events.filter((b) => b.rawDate === date);
-      return `<button class="day" data-day="${date}" aria-label="${formatLongDate(date)}, ${rows.length} bookings" aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
- <span class="day-num">${Number(date.slice(-2))}</span>${state.closures.some((c) => (!calendarFacility || !c.facility || c.facility === calendarFacility) && date >= c.starts && date <= c.ends) ? '<span class="blocked">Closed*</span>' : ''}
+      const holiday = holidayOn(date);
+      const detail = holiday ? `${holiday.name} · ${holiday.scope} · ${holiday.type}` : '';
+      const closed = state.closures.some(
+        (c) =>
+          (!calendarFacility || !c.facility || c.facility === calendarFacility) &&
+          date >= c.starts &&
+          date <= c.ends
+      );
+      const dayLabel = [
+        formatLongDate(date),
+        detail,
+        closed && 'Closure',
+        countLabel(rows.length, 'booking')
+      ]
+        .filter(Boolean)
+        .join(', ');
+      return `<button class="day${holiday ? ' holiday' : ''}" data-day="${date}" aria-label="${esc(dayLabel)}" ${holiday ? `title="${esc(detail)}"` : ''} aria-pressed="${date === selectedDay}" ${date === today ? 'aria-current="date"' : ''}>
+ <span class="day-num">${Number(date.slice(-2))}</span>
+ ${holiday ? `<span class="holiday-name">${esc(holiday.shortName || holiday.name)}</span>` : ''}
+ ${closed ? '<span class="blocked">Closed*</span>' : ''}
  ${rows
    .slice(0, 2)
    .map(
@@ -282,12 +302,13 @@ function calendarView() {
  ${rows.length > 2 ? `<small>+${rows.length - 2}</small>` : ''}</button>`;
     })
     .join('');
-  return `<div class="ops modes">${['Month', 'Week', 'Day'].map((m) => action('mode', m, m, m === viewMode ? 'primary' : 'secondary')).join('')}<input type="date" class="search" id="jump-date" aria-label="Jump to date" value="${selectedDay}"></div><div class="month-tools"><div><h2 aria-live="polite">${viewMode === 'Month' ? label : viewMode === 'Week' ? formatDate(week) + ' – ' + formatDate(shift(week, 6)) : formatDate(selectedDay)}</h2><span>${events.length} booking${events.length === 1 ? '' : 's'} this ${viewMode.toLowerCase()}</span></div>
+  return `<div class="ops modes">${['Month', 'Week', 'Day'].map((m) => action('mode', m, m, m === viewMode ? 'primary' : 'secondary')).join('')}<input type="date" class="search" id="jump-date" aria-label="Jump to date" value="${selectedDay}"></div><div class="month-tools"><div><h2 aria-live="polite" class="${viewMode === 'Day' && selectedHoliday ? 'holiday-date' : ''}">${viewMode === 'Month' ? label : viewMode === 'Week' ? formatDate(week) + ' – ' + formatDate(shift(week, 6)) : formatDate(selectedDay)}</h2><span>${events.length} booking${events.length === 1 ? '' : 's'} this ${viewMode.toLowerCase()}</span></div>
  <select id="cal-filter" class="btn btn-secondary" aria-label="Calendar facility"><option value="">All facilities</option>${facilityOptions(calendarFacility)}</select>
  <div class="month-buttons"><button class="btn btn-secondary" aria-label="Previous ${viewMode}" data-step="-1">‹</button><button class="btn btn-secondary" data-step="0">Today</button><button class="btn btn-secondary" aria-label="Next ${viewMode}" data-step="1">›</button></div></div>
  <div class="schedule mode-${viewMode.toLowerCase()}"><section class="panel" aria-label="${label}"><div class="month-grid" ${viewMode === 'Day' ? 'hidden' : ''}>${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => '<span class="weekday">' + d + '</span>').join('')}${days}</div>
- <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}</div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}${timeline(state.venues, state.bookings, state.closures, selectedDay, calendarFacility)}</div></section>
- <section class="panel day-list"  aria-live="polite"><h3>${formatLongDate(selectedDay)}</h3>
+ <div class="key">${bookingStatuses.map((s) => `<span class="${statusClass(s)}"><i></i>${s}</span>`).join('')}<span class="holiday-key"><i></i>Holiday</span></div><div class="block"><h3>Availability · ${formatDate(selectedDay)}</h3>${availability(selectedDay)}${timeline(state.venues, state.bookings, state.closures, selectedDay, calendarFacility)}</div></section>
+ <section class="panel day-list"  aria-live="polite"><h3 class="${selectedHoliday ? 'holiday-date' : ''}">${formatLongDate(selectedDay)}</h3>
+ ${selectedHoliday ? `<div class="holiday-info"><strong>${esc(selectedHoliday.name)}</strong><small>${esc(selectedHoliday.scope)} · ${esc(selectedHoliday.type)}</small></div>` : ''}
  ${selected.map((b) => `<article><span class="status ${statusClass(b.status)}">${b.status}</span><h4>${slot(b)} · ${escapeHtml(b.name)}</h4>${action('info', b.reference, b.id, 'ghost')}<p>${escapeHtml(b.facility)} · ${escapeHtml(b.customer)}</p>${b.remarks ? `<p>${escapeHtml(b.remarks)}</p>` : ''}${b.receipt ? `<p>OR #${escapeHtml(b.receipt)}</p>` : ''}<div>${paymentSummary(b)}<button class="btn btn-secondary" data-details="${b.id}">Edit</button></div></article>`).join('') || `<p>${state.failed.includes('bookings') ? 'Schedule unavailable.' : calendarFacility ? 'No matching bookings.' : 'No bookings for this date.'}</p>`}
  <button class="btn btn-ghost" data-view="bookings">View all bookings →</button></section></div>`;
 }

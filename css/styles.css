@@ -10,6 +10,8 @@
   --gold: #b77b18;
   --gold-bg: #fff5df;
   --danger: #b94b49;
+  --holiday: #b51b36;
+  --holiday-bg: #ffe4e8;
   --shadow-soft: 0 12px 34px rgba(23, 33, 27, 0.06);
   font-family: 'DM Sans', system-ui, sans-serif;
   color: var(--ink);
@@ -1088,6 +1090,8 @@ tbody tr:last-child td {
   --brand-dark: #adcfff;
   --mint: #203b63;
   --danger: #ffb9ba;
+  --holiday: #ff9aa8;
+  --holiday-bg: #502235;
 }
 .dark body,
 .dark .auth-screen {
@@ -1368,6 +1372,46 @@ td,
   background: #2058d6;
   color: white;
 }
+.day.holiday .day-num,
+.holiday-info {
+  background: var(--holiday-bg);
+  color: var(--holiday);
+}
+.day.holiday[aria-current='date'] .day-num {
+  outline: 2px solid var(--brand);
+}
+.holiday-date,
+.holiday-name,
+.key .holiday-key {
+  color: var(--holiday);
+}
+.holiday-name {
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 700;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 2px 0 4px;
+}
+.holiday-info {
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+.holiday-info small {
+  display: block;
+  margin-top: 3px;
+}
+.key .holiday-key i {
+  width: 13px;
+  height: 13px;
+  background: var(--holiday-bg);
+  border: 2px solid currentColor;
+}
 .day-event,
 .day small {
   font-size: 12px;
@@ -1480,7 +1524,8 @@ td,
     display: inline-flex;
     padding: 0 1px;
   }
-  .day-event span {
+  .day-event span,
+  .holiday-name {
     display: none;
   }
   .day small {

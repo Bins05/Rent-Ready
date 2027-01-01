@@ -6,7 +6,7 @@
 
 - **Booking value** includes confirmed and completed bookings linked to customers in the directory. Archiving a booking or its customer removes it from this total. Archiving a contact keeps the reservation, equipment allocation, and receipts. Collections reflect actual payments and refunds.
 - In **Bookings**, select **New booking**. Choose a customer or enter a new contact, then add a facility, date, time, guests, equipment, and remarks. Open **Details** to print a reservation slip with signature lines. Complete bookings after their scheduled end in Manila.
-- **Calendar** has month, week, and day views. Pending and confirmed bookings reserve time and equipment. Back-to-back time slots are allowed. Older date-only reservations block the entire day until edited.
+- **Calendar** has month, week, and day views. Select a red date to see the holiday name, location and classification. Holidays do not close facilities automatically. Pending and confirmed bookings reserve time and equipment. Back-to-back time slots are allowed. Older date-only reservations block the entire day until edited.
 - **Bookings**, **Facilities**, and event reports share one event-date filter. It starts on **All dates**. Select a facility’s booking count to open its reservations. Guest totals exclude cancellations. Current counts exclude archived and test bookings.
 - In **Facilities**, administrators can set a standard price, guest limit per reservation, and exclusive or shared use. Shared facilities can also have a combined limit on guests present at once. All nine facilities start as exclusive. Prices and guest limits are initially blank. Block dates for one facility or the whole park.
 - **Equipment** tracks stock, damaged and missing quantities, assignments, and returns. A return releases equipment without cancelling the facility reservation. Rescheduling checks stock and reserves assigned equipment again.
@@ -36,6 +36,10 @@ Use Node.js and npm. Copy `.env.example` to `.env` and set `VITE_SUPABASE_URL` a
 npm ci
 npm run dev
 ```
+
+### Calendar holidays
+
+`js/holidays.js` includes recurring Philippine holidays and [Araw ng Pasig on July 2](https://pasigcity.gov.ph/news-and-releases/july-2-of-every-year-is-a-special-non-working-holiday-in-pasig-city-for-araw-ng-pasig-under-republic-act-12062-817). Check each year's proclamation for movable dates and exceptions. The current lists cover [2026](https://www.lawphil.net/executive/proc/proc2025/proc_1006_2025.html) and [2027](https://pco.gov.ph/news_releases/pbbm-declares-2027-regular-and-special-holidays/). Add separately announced dates such as the 2027 Eid holidays to `declared` when proclaimed, update `tests/holidays.test.js`, and redeploy.
 
 ## Deployment
 
